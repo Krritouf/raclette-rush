@@ -113,3 +113,125 @@ test.describe('iPhone', () => {
     await page.screenshot({ path: out('iphone-homescreen-help') });
   });
 });
+
+// ---------- the fun additions, on a computer screen ----------
+type FunState = { run: { turbo: number; m: { x: number; y: number; vx: number; r: number }; terrain: { obstacles: unknown[]; potatoes: unknown[] } } };
+
+test('fun', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // the melting wheel under the turbo
+  await open(page, 'seed=21&tutorial=0&lang=fr&scene=play');
+  await page.evaluate(() => {
+    const g = window.game!, a = g.state as FunState;
+    a.run.terrain.obstacles.length = 0;
+    g.step(60 * 2, false);
+    a.run.turbo = 3;
+    g.step(50);
+  });
+  await page.screenshot({ path: out('fun-turbo') });
+
+  // the cows, each taking a hit its own way
+  await open(page, 'seed=21&tutorial=0&lang=fr&scene=play');
+  await page.evaluate(() => {
+    const g = window.game!;
+    type C = { t: string; x: number; hit: boolean; passed: boolean; rot: number; variant: number; react?: string; reactT?: number };
+    const a = g.state as { t: number; run: { m: { x: number }; terrain: { obstacles: C[] } } };
+    a.run.terrain.obstacles.length = 0;
+    g.step(60, false);
+    const x = a.run.m.x;
+    const cows: [string, number, number][] = [['kick', 200, 0.2], ['bell', 380, 0.3], ['flee', 520, 0.3]];
+    for (const [react, dx, ago] of cows) a.run.terrain.obstacles.push({ t: 'cow', x: x + dx, hit: true, passed: false, rot: 0, variant: dx > 300 ? 1 : 0, react, reactT: a.t - ago });
+    g.step(1);
+  });
+  await page.screenshot({ path: out('fun-cows') });
+
+  // the extras of the mountain, in the last level (it holds them all): the wheel put just before each
+  type X = { run: { m: { x: number; y: number; vx: number; vy: number; r: number }; terrain: { groundAt(x: number): number; obstacles: { x: number; t: string }[]; springs: { x: number }[]; barns: { x0: number }[] } } };
+  for (const [tag, ahead, wait] of [['herd', 330, 12], ['marmot', 300, 18], ['spring', 40, 30], ['barn', 120, 40]] as const) {
+    await open(page, 'tutorial=0&lang=fr&level=10');
+    await page.evaluate(([t, d, w]) => {
+      const g = window.game!, a = g.state as X, T = a.run.terrain;
+      const x = t === 'spring' ? T.springs[0].x : t === 'barn' ? T.barns[0].x0 : T.obstacles.find(o => o.t === t)!.x;
+      a.run.m.x = x - d; a.run.m.y = T.groundAt(a.run.m.x) - a.run.m.r; a.run.m.vx = 600; a.run.m.vy = 0;
+      const app = g.state as { toasts: unknown[]; cam: { snap(r: unknown, v: unknown): void }; view: unknown };
+      app.toasts = []; app.cam.snap(a.run, app.view);
+      g.step(w as number);
+    }, [tag, ahead, wait] as const);
+    await page.screenshot({ path: out(`fun-${tag}`) });
+  }
+
+  // the snowy pass (level 7) and the secret level by night (11)
+  for (const [tag, level] of [['snow', 7], ['night', 11]] as const) {
+    await open(page, `tutorial=0&lang=fr&level=${level}`);
+    await page.evaluate(() => { const g = window.game!; (g.state as { toasts: unknown[] }).toasts = []; g.step(60 * 6); });
+    await page.screenshot({ path: out(`fun-${tag}`) });
+  }
+  // the level list: the secret level shut, then open
+  for (const [tag, stars] of [['shut', [3, 3, 3, 2, 3, 3, 3, 3, 3, 3]], ['open', [3, 3, 3, 3, 3, 3, 3, 3, 3, 3]]] as const) {
+    await open(page, 'tutorial=0&lang=fr&scene=levels');
+    await page.evaluate(s => { (window.game!.state as { save: { stars: number[] } }).save.stars = [...s]; window.game!.step(30); }, stars);
+    await page.screenshot({ path: out(`fun-levels-${tag}`) });
+  }
+
+  // the daily challenge: from the title, to its end screen
+  for (const [tag, w, h] of [['desktop', 1280, 720], ['phone', 844, 390]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await open(page, 'tutorial=0&lang=fr');
+    await step(page, 30);
+    await page.screenshot({ path: out(`fun-title-${tag}`) });
+    await tap(page, 'daily');
+    await page.evaluate(() => { const g = window.game!; for (let i = 0; i < 60 * 90 && g.scene === 'play'; i++) g.step(1, false); g.step(90); });
+    await page.screenshot({ path: out(`fun-daily-over-${tag}`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // a level played twice: the first try comes back as a ghost on the second
+  await open(page, 'tutorial=0&lang=fr&level=1');
+  await page.evaluate(() => {
+    const g = window.game!;
+    type G = { scene: string; run: { m: { x: number; vx: number }; terrain: { obstacles: { x: number; hit: boolean; passed: boolean }[] } } };
+    const bot = (late: number): void => {
+      for (let i = 0; i < 60 * 60 && (g.state as G).run && g.scene === 'play'; i++) {
+        const a = g.state as G, m = a.run.m;
+        const o = a.run.terrain.obstacles.find(o => !o.hit && !o.passed && o.x > m.x);
+        g.hold('Space', !!o && o.x - m.x < late + m.vx * 0.12);
+        g.step(1, false);
+      }
+    };
+    bot(40);
+    g.step(60 * 5, false);
+    (g.state as { toasts: unknown[] }).toasts = [];
+    g.press('Escape'); g.step(30);
+  });
+  await tap(page, 'level0');
+  await page.evaluate(() => { const g = window.game!; g.hold('Space', false); g.step(60 * 3, false); (g.state as { toasts: unknown[] }).toasts = []; g.step(1); });
+  await page.screenshot({ path: out('fun-ghost') });
+
+  // the accessories: the shop's tab, then the wheel wearing one in play
+  for (const [tag, w, h] of [['desktop', 1280, 720], ['phone', 844, 390], ['portrait', 390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await open(page, 'tutorial=0&lang=fr&scene=shop');
+    await page.evaluate(() => { (window.game!.state as { save: { bank: number } }).save.bank = 2000; window.game!.step(10); });
+    await tap(page, 'tab-hat'); await step(page, 5);
+    await tap(page, 'next'); await step(page, 5);
+    await tap(page, 'buy'); await step(page, 5);
+    await page.evaluate(() => { (window.game!.state as { toasts: unknown[] }).toasts = []; window.game!.step(30); });
+    await page.screenshot({ path: out(`fun-shop-hat-${tag}`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const hat of ['moustache', 'goggles', 'tyrolean']) {
+    await open(page, 'seed=21&tutorial=0&lang=fr&scene=play');
+    await page.evaluate(h => { const g = window.game!; const a = g.state as { save: { hats: string[]; hat: string }; run: { terrain: { obstacles: unknown[] } } }; a.save.hats = [h]; a.save.hat = h; a.run.terrain.obstacles.length = 0; g.step(60); }, hat);
+    await page.screenshot({ path: out(`fun-hat-${hat}`), clip: { x: 200, y: 200, width: 500, height: 320 } });
+  }
+
+  // the feast for two stars (clapping) and for one (a shrug, and a friend asleep in the plate)
+  for (const [tag, hits, potatoes] of [['cheer', 0, 999], ['clap', 1, 999], ['shrug', 2, 0]] as const) {
+    await open(page, 'tutorial=0&lang=fr&level=2');
+    await nearFinish(page, 180);
+    await page.evaluate(([h, p]) => { const s = (window.game!.state as { run: { stats: { hits: number; potatoes: number } } }).run.stats; s.hits = h; s.potatoes = p; }, [hits, potatoes]);
+    await step(page, 120);
+    await page.evaluate(() => { (window.game!.state as { toasts: unknown[] }).toasts = []; window.game!.step(1); });
+    await page.screenshot({ path: out(`fun-feast-${tag}`) });
+  }
+});

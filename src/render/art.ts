@@ -853,3 +853,60 @@ export function artLock(ctx: Ctx, s: number): void {
   ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(0, s * 0.1, s * 0.15, 0, Math.PI * 2); ctx.fill();
   ctx.fillRect(-s * 0.06, s * 0.1, s * 0.12, s * 0.3);
 }
+
+// ---------- what the wheel can wear ----------
+/**
+ * An accessory on a wheel of radius r centred on (0, 0), upright whatever the wheel's turn: a
+ * moustache, a knitted bobble hat, ski goggles, or a Tyrolean hat with its feather.
+ */
+export function artAccessory(ctx: Ctx, id: string, r: number): void {
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const lw = Math.max(1.4, r * 0.08);
+  if (id === 'moustache') {
+    ctx.fillStyle = '#4a2a17';
+    ctx.beginPath();
+    for (const s of [-1, 1]) {
+      ctx.moveTo(0, r * 0.12);
+      ctx.bezierCurveTo(s * r * 0.25, r * -0.05, s * r * 0.55, r * 0.05, s * r * 0.62, r * 0.28);
+      ctx.bezierCurveTo(s * r * 0.72, r * 0.1, s * r * 0.9, r * 0.12, s * r * 0.85, r * -0.05);
+      ctx.bezierCurveTo(s * r * 0.95, r * 0.25, s * r * 0.6, r * 0.42, s * r * 0.35, r * 0.3);
+      ctx.bezierCurveTo(s * r * 0.2, r * 0.25, s * r * 0.08, r * 0.28, 0, r * 0.12);
+    }
+    ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
+  } else if (id === 'bonnet') {
+    const top = -r * 1.45, rim = -r * 0.42;
+    ctx.beginPath(); ctx.moveTo(-r * 0.92, rim); ctx.bezierCurveTo(-r * 0.95, top, r * 0.95, top, r * 0.92, rim); ctx.closePath();
+    ctx.fillStyle = '#d52b1e'; ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = r * 0.1;
+    for (const y of [-r * 0.75, -r * 1.0]) { ctx.beginPath(); ctx.moveTo(-r, y); ctx.lineTo(r, y); ctx.stroke(); }
+    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(-r * 0.92, rim); ctx.bezierCurveTo(-r * 0.95, top, r * 0.95, top, r * 0.92, rim); ctx.closePath();
+    ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
+    // the turned-up rim, and the bobble
+    ctx.beginPath(); ctx.roundRect(-r, rim - r * 0.24, r * 2, r * 0.3, r * 0.12); ctx.fillStyle = '#f4efe6'; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, top + r * 0.22, r * 0.22, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+  } else if (id === 'goggles') {
+    // the strap round the wheel, then the big mirrored lens
+    ctx.strokeStyle = INK; ctx.lineWidth = r * 0.22; ctx.beginPath(); ctx.moveTo(-r * 0.98, -r * 0.18); ctx.lineTo(r * 0.98, -r * 0.18); ctx.stroke();
+    ctx.strokeStyle = '#2f5fd0'; ctx.lineWidth = r * 0.14; ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(-r * 0.62, -r * 0.42, r * 1.24, r * 0.5, r * 0.22);
+    const g = ctx.createLinearGradient(0, -r * 0.42, 0, r * 0.08);
+    g.addColorStop(0, '#ffd257'); g.addColorStop(0.5, '#ff8a3c'); g.addColorStop(1, '#c2408a');
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw * 1.2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = r * 0.07;
+    ctx.beginPath(); ctx.moveTo(-r * 0.4, -r * 0.3); ctx.lineTo(-r * 0.2, -r * 0.3); ctx.stroke();
+  } else if (id === 'tyrolean') {
+    const brim = -r * 0.62;
+    // the crown, the band, the brim, the feather
+    ctx.beginPath(); ctx.moveTo(-r * 0.55, brim); ctx.lineTo(-r * 0.42, -r * 1.35); ctx.quadraticCurveTo(0, -r * 1.2, r * 0.42, -r * 1.35); ctx.lineTo(r * 0.55, brim); ctx.closePath();
+    ctx.fillStyle = '#3f6b3a'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = '#c8281e'; ctx.fillRect(-r * 0.53, brim - r * 0.22, r * 1.06, r * 0.16); ctx.strokeRect(-r * 0.53, brim - r * 0.22, r * 1.06, r * 0.16);
+    ctx.beginPath(); ctx.ellipse(0, brim, r * 0.95, r * 0.16, 0, 0, Math.PI * 2); ctx.fillStyle = '#4c7c45'; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r * 0.4, brim - r * 0.16); ctx.quadraticCurveTo(r * 0.9, -r * 1.2, r * 0.75, -r * 1.75);
+    ctx.quadraticCurveTo(r * 0.6, -r * 1.2, r * 0.4, brim - r * 0.16); ctx.fillStyle = '#f4efe6'; ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = lw * 0.7; ctx.beginPath(); ctx.moveTo(r * 0.42, brim - r * 0.2); ctx.quadraticCurveTo(r * 0.75, -r * 1.2, r * 0.74, -r * 1.68); ctx.stroke();
+  }
+  ctx.restore();
+}

@@ -1,0 +1,6 @@
+[
+  { "id": "moustache", "name": "Moustache", "desc": "Distinguée, en guidon de vélo", "price": 200 },
+  { "id": "bonnet", "name": "Bonnet à pompon", "desc": "Tricoté main, pour les descentes d'hiver", "price": 300 },
+  { "id": "goggles", "name": "Lunettes de ski", "desc": "Rien ne lui échappe, même à fond", "price": 450 },
+  { "id": "tyrolean", "name": "Chapeau tyrolien", "desc": "Avec sa plume, pour les grandes occasions", "price": 650 }
+]

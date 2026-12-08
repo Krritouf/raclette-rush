@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SAVE_KEY, buy, choose, defaults, load, store, type Store } from '../../src/game/save';
+import accessories from '../../data/accessories.json';
+import { SAVE_KEY, buy, buyHat, choose, defaults, load, store, toggleHat, type Store } from '../../src/game/save';
 import { CHEESES } from './fixtures';
 
 const memory = (init: Record<string, string> = {}): Store => {
@@ -53,5 +54,27 @@ describe('save', () => {
     const d = defaults();
     expect(choose(d, 'gruyere')).toBe(false);
     expect(choose(d, 'valais')).toBe(true);
+  });
+
+  it('buys an accessory and puts it on; a second tap takes it off', () => {
+    const d = defaults(), hat = accessories[0];
+    d.bank = hat.price - 1;
+    expect(buyHat(d, hat)).toBe('poor');
+    d.bank = hat.price + 5;
+    expect(buyHat(d, hat)).toBe('bought');
+    expect(d.bank).toBe(5);
+    expect(d.hat).toBe(hat.id);
+    expect(buyHat(d, hat)).toBe('owned');
+    expect(toggleHat(d, hat.id)).toBe(true);
+    expect(d.hat).toBe('');
+    expect(toggleHat(d, 'not-bought')).toBe(false);
+  });
+
+  it('keeps the accessories, and never wears one not bought', () => {
+    const m = new Map<string, string>([[SAVE_KEY, JSON.stringify({ hats: ['bonnet', 7], hat: 'goggles' })]]);
+    const st: Store = { getItem: k => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+    const d = load(st);
+    expect(d.hats).toEqual(['bonnet']);
+    expect(d.hat).toBe('');
   });
 });

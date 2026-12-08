@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { describe as sentence, missionDef } from '../../src/game/missions';
 import { EN, english } from '../../src/i18n';
+import accessories from '../../data/accessories.json';
 import levels from '../../data/levels.json';
 import { CHEESES, MISSIONS } from './fixtures';
 
@@ -18,6 +19,10 @@ describe('English', () => {
 
   it('translates every cheese name and description', () => {
     for (const c of CHEESES) { expect(EN[c.name], c.name).toBeDefined(); expect(EN[c.desc], c.desc).toBeDefined(); }
+  });
+
+  it('translates every accessory name and description', () => {
+    for (const a of accessories) { expect(EN[a.name], a.name).toBeDefined(); expect(EN[a.desc], a.desc).toBeDefined(); }
   });
 
   it('translates every level name', () => {

@@ -29,6 +29,8 @@ export interface RunStats {
   noHit: number;
   /** The longest time in the air from one jump, in seconds. */
   airTime: number;
+  /** The most potatoes picked up in one flight. */
+  airCombo: number;
 }
 
 /** Something that happened during a step. */
@@ -40,8 +42,11 @@ export type RunEvent =
   | { type: 'shield'; x: number; y: number }
   | { type: 'smash'; obstacle: ObstacleType; x: number; y: number }
   | { type: 'clear'; obstacle: ObstacleType }
-  | { type: 'potato'; x: number; y: number; combo: number }
+  | { type: 'potato'; x: number; y: number; combo: number; air: number }
+  | { type: 'airCombo'; n: number; bonus: number; x: number; y: number }
   | { type: 'power'; power: PowerType; x: number; y: number; bonus: number }
+  | { type: 'spring'; x: number; y: number }
+  | { type: 'bonk'; x: number; y: number }
   | { type: 'tutorialDone' }
   | { type: 'finish' };
 
@@ -83,6 +88,16 @@ export class Run {
   readonly tableX: number;
   /** The potatoes laid before the finish line (0 in a Quick Game). */
   readonly potatoTotal: number;
+  /** A snowy level: lower gravity, less drag. */
+  readonly snow: boolean;
+  /** The springboards passed (an index into terrain.springs). */
+  private nextSpring = 0;
+  /** The wheel came into the barn it is in through the door (not over the roof). */
+  private inBarn = false;
+  /** Rolling on a barn's roof. */
+  private onRoof = false;
+  /** In the air from the player's own jump (on snow, it floats). */
+  private jumping = false;
 
   private jumpBuf = 0;
   private coyote = 0;
@@ -91,6 +106,8 @@ export class Run {
   private airFrom = -1;
   private noHitFrom: number;
   private combo = 0;
+  /** Potatoes picked up since the wheel left the ground. */
+  private airChain = 0;
   private lastPotatoT = -10;
   private events: RunEvent[] = [];
 
@@ -103,6 +120,7 @@ export class Run {
    */
   constructor(readonly tune: Tune, readonly cheese: Cheese, readonly seed: number, tutorial = false, readonly level: LevelDef | null = null) {
     this.tutorial = tutorial;
+    this.snow = !!level?.snow;
     const x = tune.terrain.startX;
     this.finishX = level ? x + level.length * tune.unitsPerMeter : Infinity;
     this.tableX = this.finishX + tune.finish.tableGap;
@@ -118,8 +136,8 @@ export class Run {
     this.m = { x, y: this.terrain.groundAt(x) - cheese.radius, vx: 0, vy: 0, a: 0, r: cheese.radius,
       portions: cheese.portions, maxPortions: cheese.portions, grounded: true, inv: 0 };
     this.noHitFrom = x;
-    this.stats = { meters: 0, potatoes: 0, jumps: 0, hits: 0, powerups: 0, noHit: 0, airTime: 0,
-      cleared: { rock: 0, fence: 0, tree: 0, cow: 0 } };
+    this.stats = { meters: 0, potatoes: 0, jumps: 0, hits: 0, powerups: 0, noHit: 0, airTime: 0, airCombo: 0,
+      cleared: { rock: 0, fence: 0, tree: 0, cow: 0, herd: 0, marmot: 0 } };
   }
 
   /** Lets go of the wheel at the top. */
@@ -185,6 +203,7 @@ export class Run {
       if (m.grounded) {
         this.coyote = P.coyote;
         if (this.airFrom >= 0) { this.stats.airTime = Math.max(this.stats.airTime, this.time - this.airFrom); this.airFrom = -1; }
+        if (this.airChain > 0) this.settleAirChain();
       } else if (wasGrounded && this.airFrom < 0) this.airFrom = this.time;
       if (this.jumpBuf > 0 && this.coyote > 0) this.jump();
     }
@@ -208,17 +227,21 @@ export class Run {
     if (this.tutorial) this.tutor(dt);
     this.terrain.prune(m.x - 1200);
     if (this.state === 'play' && m.x >= this.finishX) {
+      if (this.airChain > 0) this.settleAirChain();
       this.state = 'won'; this.wonT = 0; this.hint = null; this.timeScale = 1; this.holding = false; this.jumpAge = -1;
       this.events.push({ type: 'finish' });
     }
   }
+
+  /** Gravity now: on snow, lighter during the player's jumps, so they float. */
+  get gravity(): number { return this.tune.physics.gravity * (this.snow && this.jumping ? this.tune.snow.gravity : 1); }
 
   /** Past the finish line: the wheel lands, brakes and stops just before the feast table. */
   private rollOut(dt: number): void {
     const m = this.m, P = this.tune.physics, stopX = this.tableX - this.tune.finish.stopBefore;
     for (let i = 0; i < P.substeps; i++) {
       const h = dt / P.substeps;
-      m.vy += P.gravity * h;
+      m.vy += this.gravity * h;
       m.vx = Math.min(m.vx, Math.max(0, (stopX - m.x) * 2.2));
       m.x += m.vx * h; m.y += m.vy * h;
       const lift = m.r * Math.min(Math.hypot(this.terrain.slopeAt(m.x), 1), 1.6), g = this.terrain.groundAt(m.x);
@@ -228,10 +251,21 @@ export class Run {
     m.a += (m.vx / m.r) * dt;
   }
 
+  /** The wheel is back on the ground: a flight with enough potatoes pays a bonus. */
+  private settleAirChain(): void {
+    const n = this.airChain, min = this.tune.airCombo.min;
+    this.airChain = 0;
+    this.stats.airCombo = Math.max(this.stats.airCombo, n);
+    if (n < min) return;
+    const bonus = n - min + 1;
+    this.stats.potatoes += bonus;
+    this.events.push({ type: 'airCombo', n, bonus, x: this.m.x, y: this.m.y });
+  }
+
   private jump(): void {
     const m = this.m;
     m.vy = -this.tune.physics.jump * this.cheese.jump;
-    m.y -= 2; m.grounded = false;
+    m.y -= 2; m.grounded = false; this.jumping = true;
     this.jumpBuf = 0; this.coyote = 0; this.jumpAge = 0;
     if (this.airFrom < 0) this.airFrom = this.time;
     this.stats.jumps++;
@@ -242,7 +276,8 @@ export class Run {
   /** One physics substep: gravity, the ground, the obstacles. */
   private step(dt: number): void {
     const P = this.tune.physics, m = this.m, T = this.terrain;
-    m.vy += P.gravity * dt;
+    const x0 = m.x;
+    m.vy += this.gravity * dt;
     m.x += m.vx * dt; m.y += m.vy * dt;
 
     const g = T.groundAt(m.x), s = T.slopeAt(m.x);
@@ -258,8 +293,20 @@ export class Run {
         m.vx -= (1 + bounce) * vn * nx; m.vy -= (1 + bounce) * vn * ny;
         if (!wasGrounded && vn < -300) this.events.push({ type: 'land', speed: -vn });
       }
-      m.grounded = true;
-      m.vx *= 1 - P.rollDrag * dt; m.vy *= 1 - P.rollDrag * dt;
+      m.grounded = true; this.jumping = false;
+      const drag = P.rollDrag * (this.snow ? this.tune.snow.drag : 1);
+      m.vx *= 1 - drag * dt; m.vy *= 1 - drag * dt;
+    }
+    this.barn(x0);
+    // a springboard under the wheel as it rolls over the lip: thrown up high
+    const sp0 = T.springs[this.nextSpring];
+    if (sp0 && x0 < sp0.x && m.x >= sp0.x) {
+      this.nextSpring++;
+      if (m.y + lift > T.groundAt(sp0.x) - 30) {
+        m.vy = Math.min(m.vy, -sp0.boost); m.grounded = false; m.y -= 2;
+        this.jumpAge = -1; this.coyote = 0;
+        this.events.push({ type: 'spring', x: m.x, y: m.y + m.r });
+      }
     }
     const sp = Math.hypot(m.vx, m.vy);
     if (sp > P.maxSpeed) { m.vx *= P.maxSpeed / sp; m.vy *= P.maxSpeed / sp; }
@@ -278,6 +325,27 @@ export class Run {
     }
   }
 
+  /** Inside a barn the wheel bumps its head on the ceiling; over one, it rolls on the roof. */
+  private barn(x0: number): void {
+    const m = this.m, T = this.terrain, b = T.barnAt(m.x);
+    if (!b) { this.inBarn = false; this.onRoof = false; return; }
+    const ceil = T.groundAt(m.x) - b.h, roof = ceil - 18;
+    // below the ceiling it is inside; coming in above it, it goes over the roof
+    if (m.y > ceil) this.inBarn = true; else if (!T.barnAt(x0)) this.inBarn = false;
+    if (this.inBarn) {
+      if (m.y - m.r < ceil) {
+        m.y = ceil + m.r;
+        if (m.vy < -60) this.events.push({ type: 'bonk', x: m.x, y: m.y - m.r });
+        m.vy = Math.max(m.vy, 0); this.jumpAge = -1;
+      }
+    } else if (m.vy >= 0 && m.y + m.r > roof - (this.onRoof ? 8 : 0) && m.y < ceil) {
+      // on the roof: it rolls along it, held to it as to the ground
+      m.y = roof - m.r; m.vy = 0; m.grounded = true; this.jumping = false; this.onRoof = true;
+      return;
+    }
+    this.onRoof = false;
+  }
+
   private hitObstacle(o: Obstacle): void {
     const m = this.m, def = this.tune.obstacles[o.t], H = this.tune.hits;
     o.hit = true;
@@ -290,7 +358,7 @@ export class Run {
     }
     m.portions -= def.dmg;
     m.vx *= def.slow;
-    m.vy = Math.min(m.vy, 0) - H.knockUp;
+    m.vy = Math.min(m.vy, 0) - H.knockUp * (def.bounce ?? 1);
     m.inv = H.invulnerable;
     this.stats.hits++;
     this.noHitFrom = m.x;
@@ -320,7 +388,8 @@ export class Run {
         p.got = true; this.stats.potatoes++;
         this.combo = this.time - this.lastPotatoT < this.tune.comboWindow ? this.combo + 1 : 0;
         this.lastPotatoT = this.time;
-        this.events.push({ type: 'potato', x: px, y: py, combo: this.combo });
+        if (!m.grounded) this.airChain++;
+        this.events.push({ type: 'potato', x: px, y: py, combo: this.combo, air: m.grounded ? 0 : this.airChain });
       }
     }
     for (const u of T.powerups) {

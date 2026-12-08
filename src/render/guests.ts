@@ -24,6 +24,17 @@ export interface Friend {
   peace?: boolean;
 }
 
+/**
+ * How the friends greet the wheel, from the stars of the level: arms up for three, clapping for
+ * two, a shrug for one (and one of them asleep, face in the plate).
+ */
+export type FeastMood = 'cheer' | 'clap' | 'shrug';
+
+/** The feast's mood for a level won with this many stars. */
+export function feastMood(stars: number): FeastMood {
+  return stars >= 3 ? 'cheer' : stars === 2 ? 'clap' : 'shrug';
+}
+
 /** The space between two friends at the table, and the table's half width. */
 export const FRIEND_GAP = 46;
 export const FEAST_HALF_WIDTH = (7 * FRIEND_GAP) / 2 + 10;
@@ -71,12 +82,15 @@ function hand(ctx: Ctx, x: number, y: number, skin: string, peace: boolean, side
  * A friend behind the table.
  * @param arms 0: hands on the table; 1: raised above the head
  * @param cheering the wheel has arrived: big smiles, eyes on us
+ * @param pose with `cheering`: arms up (`arms` is how high), clapping (`arms` is the clap), or a shrug
  */
-export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): void {
+export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean, pose: FeastMood = 'cheer'): void {
   const headR = 13, top = -40 - 76 * f.height, hy = top + headR, shoulderY = hy + headR + 5;
   const look = cheering ? 0 : -1.6;
+  const clap = cheering && pose === 'clap', shrug = cheering && pose === 'shrug';
   ctx.save();
-  if (cheering) ctx.translate(0, -arms * 4);
+  if (cheering && pose === 'cheer') ctx.translate(0, -arms * 4);
+  if (shrug) ctx.translate(0, -arms * 2);
 
   // hair that falls behind the body
   if (f.hair.style === 'long') {
@@ -94,11 +108,14 @@ export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): vo
 
   // the arms (behind the body when down)
   const reach = (side: number, up: boolean): { sx: number; sy: number; ex: number; ey: number; hx: number; hy2: number } => {
+    // clapping: the hands meet in front of the chest; a shrug: elbows in, palms up and out
+    if (clap) return { sx: side * 12, sy: shoulderY + 4, ex: side * 19, ey: shoulderY + 16, hx: side * lerp(2.5, 9, arms), hy2: shoulderY + 6 };
+    if (shrug) return { sx: side * 12, sy: shoulderY + 4 - arms * 2, ex: side * 18, ey: shoulderY + 20, hx: side * 27, hy2: shoulderY + 11 - arms * 3 };
     const a = up ? arms : 0;
     return { sx: side * 12, sy: shoulderY + 4, ex: side * lerp(18, 20, a), ey: lerp(shoulderY + 17, shoulderY - 12, a),
       hx: side * lerp(15, 19, a), hy2: lerp(-43, top - 12, a) };
   };
-  for (const side of [-1, 1]) {
+  const drawArms = (): void => { for (const side of [-1, 1]) {
     const p = reach(side, true);
     const sleeve = f.top.kind === 'denim' ? f.top.color : f.top.color;
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -106,8 +123,10 @@ export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): vo
     ctx.beginPath(); ctx.moveTo(p.sx, p.sy); ctx.lineTo(p.ex, p.ey); ctx.lineTo(p.hx, p.hy2); ctx.stroke();
     ctx.strokeStyle = sleeve; ctx.lineWidth = 6;
     ctx.beginPath(); ctx.moveTo(p.sx, p.sy); ctx.lineTo(p.ex, p.ey); ctx.lineTo(lerp(p.ex, p.hx, 0.75), lerp(p.ey, p.hy2, 0.75)); ctx.stroke();
-    hand(ctx, p.hx, p.hy2, f.skin, !!f.peace && side === 1 && cheering && arms > 0.5, side);
-  }
+    // the V only with arms up: clapping or shrugging, both hands stay open
+    hand(ctx, p.hx, p.hy2, f.skin, !!f.peace && side === 1 && cheering && pose === 'cheer', side);
+  } };
+  if (!clap) drawArms();
 
   // the body and its clothes
   const body = (): void => {
@@ -157,6 +176,9 @@ export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): vo
     }
   }
 
+  // clapping hands come in front of the chest
+  if (clap) drawArms();
+
   // the head
   ctx.beginPath(); ctx.arc(0, hy, headR, 0, Math.PI * 2); ctx.fillStyle = f.skin; ctx.fill(); stroke(ctx, 2);
   // ears
@@ -192,7 +214,12 @@ export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): vo
   for (const ex of [-4.8, 4.8]) { ctx.beginPath(); ctx.ellipse(ex + look, hy - 1.5, 1.6, cheering ? 1.2 : 2, 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = 'rgba(255,110,110,0.32)'; ctx.beginPath(); ctx.arc(-8, hy + 3, 2.6, 0, Math.PI * 2); ctx.arc(8, hy + 3, 2.6, 0, Math.PI * 2); ctx.fill();
   // a big smile with teeth (everyone in the photo has one), wider when cheering
-  const mw = cheering ? 6.5 : 5, mh = cheering ? 4 + arms * 1.5 : 2.6;
+  const mw = cheering ? (shrug ? 4 : 6.5) : 5, mh = cheering ? (shrug ? 0.6 : clap ? 3.5 : 4 + arms * 1.5) : 2.6;
+  if (shrug) {
+    // eyebrows raised in a "well..."
+    ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+    for (const ex of [-4.8, 4.8]) { ctx.beginPath(); ctx.moveTo(ex - 2.5, hy - 6.5 - arms); ctx.quadraticCurveTo(ex, hy - 8 - arms, ex + 2.5, hy - 6.5 - arms); ctx.stroke(); }
+  }
   ctx.beginPath(); ctx.moveTo(-mw, hy + 6.5); ctx.quadraticCurveTo(0, hy + 7.5 + mh * 2, mw, hy + 6.5); ctx.closePath();
   ctx.fillStyle = '#7a2a1f'; ctx.fill();
   ctx.save(); ctx.clip(); ctx.fillStyle = '#ffffff'; ctx.fillRect(-mw, hy + 6.2, mw * 2, 2.2); ctx.restore();
@@ -270,13 +297,27 @@ export function friend(ctx: Ctx, f: Friend, arms: number, cheering: boolean): vo
 
 /**
  * The feast with the friends: a longer table for seven, the raclette machine in the middle, the
- * friends behind it. While `cheering`, they raise their arms together, in time (1.6 beats a second).
+ * friends behind it. While `cheering`, they greet the wheel together, in time (1.6 beats a second), the
+ * way `mood` says.
  */
-export function friendsFeast(ctx: Ctx, time: number, cheering: boolean): void {
+export function friendsFeast(ctx: Ctx, time: number, cheering: boolean, mood: FeastMood = 'cheer'): void {
   const n = FRIENDS.length, gap = FRIEND_GAP, W = FEAST_HALF_WIDTH, topY = -40;
   ctx.fillStyle = 'rgba(30,50,20,0.25)'; ctx.beginPath(); ctx.ellipse(0, 2, W + 20, (W + 20) * 0.08, 0, 0, Math.PI * 2); ctx.fill();
-  const beat = cheering ? 0.5 - 0.5 * Math.cos(time * Math.PI * 2 * 1.6) : 0;
-  FRIENDS.forEach((f, i) => { ctx.save(); ctx.translate((i - (n - 1) / 2) * gap, 0); friend(ctx, f, beat, cheering); ctx.restore(); });
+  // arms up and down for a cheer, quick claps (three a beat), a slow shrug
+  const rate = mood === 'clap' ? 1.6 * 3 : mood === 'shrug' ? 0.8 : 1.6;
+  const beat = cheering ? 0.5 - 0.5 * Math.cos(time * Math.PI * 2 * rate) : 0;
+  const sleeper = cheering && mood === 'shrug' ? SLEEPER : -1;
+  FRIENDS.forEach((f, i) => {
+    ctx.save(); ctx.translate((i - (n - 1) / 2) * gap, 0);
+    if (i === sleeper) {
+      // asleep, face in the plate: slumped down so the head rests on the table, the body hidden under the cloth
+      ctx.beginPath(); ctx.rect(-40, -400, 80, 386); ctx.clip();
+      const drop = 76 * f.height - 23;
+      ctx.translate(0, drop); ctx.rotate(0.22);
+      friend(ctx, f, 0, false);
+    } else friend(ctx, f, beat, cheering, mood);
+    ctx.restore();
+  });
   // the checked cloth
   const cloth = (): void => {
     ctx.beginPath(); ctx.moveTo(-W, topY); ctx.lineTo(W, topY); ctx.lineTo(W, topY + 26);
@@ -298,14 +339,74 @@ export function friendsFeast(ctx: Ctx, time: number, cheering: boolean): void {
     ctx.beginPath(); ctx.ellipse(px, topY - 1, 13, 3.4, 0, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); stroke(ctx, 1.3);
     for (const dx of [-4, 4]) { ctx.save(); ctx.translate(px + dx, topY - 4); ctx.scale(0.3, 0.3); artPotato(ctx); ctx.restore(); }
   });
+  // three bottles of white wine, and a glass by every plate (none at the machine)
+  for (const x of BOTTLES) wineBottle(ctx, x, topY);
+  FRIENDS.forEach((_, i) => { if (i !== (n - 1) / 2) wineGlass(ctx, (i - (n - 1) / 2) * gap + 17, topY); });
   ctx.save(); ctx.translate(0, topY);
   ctx.beginPath(); ctx.rect(-24, -8, 48, 8); ctx.fillStyle = '#3d4450'; ctx.fill(); stroke(ctx, 1.8);
   ctx.beginPath(); ctx.rect(14, -30, 6, 22); ctx.fillStyle = '#5d6472'; ctx.fill(); stroke(ctx, 1.6);
   ctx.beginPath(); ctx.moveTo(-26, -34); ctx.lineTo(24, -34); ctx.lineTo(20, -28); ctx.lineTo(-22, -28); ctx.closePath();
   ctx.fillStyle = '#2c313b'; ctx.fill(); stroke(ctx, 1.8);
   ctx.fillStyle = '#ff9a3c'; ctx.fillRect(-20, -28, 38, 1.6);
-  ctx.beginPath(); ctx.moveTo(-18, -9); ctx.arc(-6, -9, 12, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fillStyle = '#f7d46a'; ctx.fill(); stroke(ctx, 1.6);
-  ctx.beginPath(); ctx.arc(-6, -9, 10.8, Math.PI, Math.PI * 2); ctx.strokeStyle = '#c97b2e'; ctx.lineWidth = 2.4; ctx.stroke();
-  ctx.fillStyle = '#ffd35a'; ctx.beginPath(); ctx.moveTo(-17, -10); ctx.lineTo(5, -10); ctx.lineTo(4, -8); ctx.quadraticCurveTo(-2, -4, -6, -8); ctx.quadraticCurveTo(-12, -6, -17, -8); ctx.closePath(); ctx.fill();
+  // the half wheel lies rind down in its cradle, its cut face up under the heater, melting
+  const cy = -21;
+  ctx.beginPath(); ctx.moveTo(-6, -8); ctx.lineTo(-6, cy + 6); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); // the cradle's post
+  ctx.beginPath(); ctx.moveTo(-18, cy); ctx.arc(-6, cy, 12, 0, Math.PI); ctx.closePath(); ctx.fillStyle = '#f7d46a'; ctx.fill(); stroke(ctx, 1.6);
+  ctx.beginPath(); ctx.arc(-6, cy, 10.8, 0.08, Math.PI - 0.08); ctx.strokeStyle = '#c97b2e'; ctx.lineWidth = 2.4; ctx.stroke();
+  // the melted face, bulging a little and running over the front edge
+  ctx.fillStyle = '#ffd35a';
+  ctx.beginPath(); ctx.moveTo(-18, cy); ctx.quadraticCurveTo(-6, cy - 2.6, 6, cy); ctx.lineTo(6.5, cy + 3);
+  ctx.quadraticCurveTo(7.5, cy + 8, 5.5, cy + 7.5); ctx.quadraticCurveTo(4.5, cy + 4, 3, cy + 1.6); ctx.lineTo(-18, cy + 1.6); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#e0a22e'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-18, cy); ctx.quadraticCurveTo(-6, cy - 2.6, 6, cy); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.ellipse(-10, cy - 0.6, 3, 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  if (sleeper >= 0) {
+    // the sleeper's zzz, drifting up from the table
+    const x0 = (sleeper - (n - 1) / 2) * gap + 10;
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let k = 0; k < 3; k++) {
+      const p = (time * 0.5 + k / 3) % 1;
+      ctx.globalAlpha = Math.min(1, (1 - p) * 2);
+      ctx.font = `${10 + p * 8}px 'Lilita One', sans-serif`;
+      const x = x0 + p * 16 + Math.sin(p * 6) * 3, y = topY - 20 - p * 46;
+      ctx.strokeText('z', x, y); ctx.fillText('z', x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Where the bottles stand on the table: in the gaps between a glass and the next plate. */
+const BOTTLES = [-110.5, -64.5, 119.5];
+
+/** A bottle of white wine standing on the table top at (x, top): green glass, a cream label, a gold cap. */
+function wineBottle(ctx: Ctx, x: number, top: number): void {
+  ctx.save(); ctx.translate(x, top);
+  ctx.beginPath();
+  ctx.moveTo(-4.5, 0); ctx.lineTo(-4.5, -20); ctx.quadraticCurveTo(-4.5, -25, -1.8, -27); ctx.lineTo(-1.8, -35);
+  ctx.lineTo(1.8, -35); ctx.lineTo(1.8, -27); ctx.quadraticCurveTo(4.5, -25, 4.5, -20); ctx.lineTo(4.5, 0); ctx.closePath();
+  const g = ctx.createLinearGradient(-4.5, 0, 4.5, 0); g.addColorStop(0, '#7fae6a'); g.addColorStop(0.5, '#5c8c4c'); g.addColorStop(1, '#3d6634');
+  ctx.fillStyle = g; ctx.fill(); stroke(ctx, 1.4);
+  ctx.fillStyle = '#f6ecc8'; ctx.fillRect(-4.5, -15, 9, 8); ctx.strokeStyle = INK; ctx.lineWidth = 0.8; ctx.strokeRect(-4.5, -15, 9, 8);
+  ctx.fillStyle = '#d52b1e'; ctx.fillRect(-2.5, -12, 5, 1.6);
+  ctx.fillStyle = '#e2b13c'; ctx.fillRect(-2.1, -37, 4.2, 5); ctx.strokeRect(-2.1, -37, 4.2, 5);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-2.6, -18); ctx.lineTo(-2.6, -4); ctx.stroke();
   ctx.restore();
 }
+
+/** A wine glass standing at (x, top), half full of white wine. */
+function wineGlass(ctx: Ctx, x: number, top: number): void {
+  ctx.save(); ctx.translate(x, top);
+  ctx.beginPath(); ctx.ellipse(0, -0.6, 3.6, 1.1, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(230,240,250,0.9)'; ctx.fill(); stroke(ctx, 0.9);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(0, -1); ctx.lineTo(0, -8); ctx.stroke();
+  ctx.strokeStyle = 'rgba(230,240,250,0.95)'; ctx.lineWidth = 1; ctx.stroke();
+  const bowl = (): void => { ctx.beginPath(); ctx.moveTo(-4.2, -18); ctx.quadraticCurveTo(-4.4, -8, 0, -8); ctx.quadraticCurveTo(4.4, -8, 4.2, -18); ctx.closePath(); };
+  bowl(); ctx.fillStyle = 'rgba(225,238,250,0.55)'; ctx.fill();
+  ctx.save(); bowl(); ctx.clip(); ctx.fillStyle = '#f3dc7a'; ctx.fillRect(-5, -13.5, 10, 6); ctx.restore();
+  bowl(); stroke(ctx, 1);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(-2.6, -16.5); ctx.lineTo(-2.8, -12); ctx.stroke();
+  ctx.restore();
+}
+
+/** Which friend falls asleep in the plate when the wheel arrives with one star. */
+const SLEEPER = FRIENDS.length - 1;

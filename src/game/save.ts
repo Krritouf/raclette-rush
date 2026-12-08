@@ -1,8 +1,9 @@
 // The player's progress and settings, kept in a key-value store (localStorage in the game, a Map
 // in the tests). load() never fails: a missing or broken save gives the defaults.
 
+import type { DailyBest } from './daily';
 import { initialMissions, type MissionState } from './missions';
-import type { Cheese } from './types';
+import type { Accessory, Cheese } from './types';
 
 /** Where the save is kept. */
 export interface Store {
@@ -28,6 +29,11 @@ export interface SaveData {
   runs: number;
   /** The Adventure: the best stars of each level, 0 for one not done yet. */
   stars: number[];
+  /** The daily challenge's best, and its day. */
+  daily: DailyBest;
+  /** Accessories bought, and the one the wheel wears ('' for none). */
+  hats: string[];
+  hat: string;
   settings: Settings;
 }
 
@@ -37,7 +43,7 @@ export const SAVE_KEY = 'raclette_rush';
 /** A new player's save. */
 export function defaults(lang: 'fr' | 'en' = 'fr'): SaveData {
   return { best: 0, bank: 0, owned: ['valais'], cheese: 'valais', missions: initialMissions(),
-    tutorialDone: false, runs: 0, stars: [], settings: { sound: true, music: true, vibrate: true, lang } };
+    tutorialDone: false, runs: 0, stars: [], daily: { day: '', best: 0 }, hats: [], hat: '', settings: { sound: true, music: true, vibrate: true, lang } };
 }
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
@@ -55,6 +61,8 @@ export function load(store: Store, lang: 'fr' | 'en' = 'fr'): SaveData {
   const missionsOk = !!ms && typeof ms.next === 'number' && Array.isArray(ms.slots) && ms.slots.length === 3
     && ms.slots.every(s => typeof s?.idx === 'number' && typeof s?.progress === 'number');
   const st = (raw.settings ?? {}) as Partial<Settings>;
+  const dy = (raw.daily ?? {}) as Partial<DailyBest>;
+  const hats = Array.isArray(raw.hats) ? raw.hats.filter((x): x is string => typeof x === 'string') : [];
   return {
     best: num(raw.best, 0),
     bank: num(raw.bank, 0),
@@ -64,6 +72,9 @@ export function load(store: Store, lang: 'fr' | 'en' = 'fr'): SaveData {
     tutorialDone: bool(raw.tutorialDone, false),
     runs: num(raw.runs, 0),
     stars: Array.isArray(raw.stars) ? raw.stars.map(v => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3 ? v : 0)) : [],
+    hats,
+    hat: typeof raw.hat === 'string' && hats.includes(raw.hat) ? raw.hat : '',
+    daily: { day: typeof dy.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dy.day) ? dy.day : '', best: num(dy.best, 0) },
     settings: { sound: bool(st.sound, true), music: bool(st.music, true), vibrate: bool(st.vibrate, true),
       lang: st.lang === 'en' || st.lang === 'fr' ? st.lang : lang },
   };
@@ -85,6 +96,23 @@ export function buy(save: SaveData, c: Cheese): BuyResult {
   save.owned.push(c.id);
   save.cheese = c.id;
   return 'bought';
+}
+
+/** Buys an accessory with potatoes (and puts it on). */
+export function buyHat(save: SaveData, a: Accessory): BuyResult {
+  if (save.hats.includes(a.id)) return 'owned';
+  if (save.bank < a.price) return 'poor';
+  save.bank -= a.price;
+  save.hats.push(a.id);
+  save.hat = a.id;
+  return 'bought';
+}
+
+/** Puts on an accessory already bought, or takes it off if the wheel wears it. */
+export function toggleHat(save: SaveData, id: string): boolean {
+  if (!save.hats.includes(id)) return false;
+  save.hat = save.hat === id ? '' : id;
+  return true;
 }
 
 /** Rolls a cheese already bought. */

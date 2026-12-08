@@ -168,6 +168,33 @@ describe('Run: bonuses and potatoes', () => {
     expect(r.stats.potatoes).toBe(2);
   });
 
+  it('pays a bonus on landing for a chain of potatoes picked up in one flight', () => {
+    const r = launched(); emptySlope(r); steps(r, 30);
+    r.press(); steps(r, 3);
+    expect(r.m.grounded).toBe(false);
+    // five potatoes right on the wheel, one a step, while it flies
+    for (let i = 0; i < 5; i++) { r.terrain.potatoes.push({ x: r.m.x, dy: 0, got: false, fx: r.m.x, fy: r.m.y }); steps(r, 1); }
+    r.release();
+    const events: ReturnType<Run['drain']> = [];
+    for (let i = 0; i < 120 && !r.m.grounded; i++) { steps(r, 1); events.push(...r.drain()); }
+    steps(r, 2); events.push(...r.drain());
+    const combo = events.find(e => e.type === 'airCombo');
+    expect(combo).toMatchObject({ n: 5, bonus: 5 - TUNE.airCombo.min + 1 });
+    expect(r.stats.potatoes).toBe(5 + 5 - TUNE.airCombo.min + 1);
+    expect(r.stats.airCombo).toBe(5);
+  });
+
+  it('pays nothing for a short chain, and a chain ends on the ground', () => {
+    const r = launched(); emptySlope(r); steps(r, 30);
+    r.press(); steps(r, 3);
+    for (let i = 0; i < TUNE.airCombo.min - 1; i++) { r.terrain.potatoes.push({ x: r.m.x, dy: 0, got: false, fx: r.m.x, fy: r.m.y }); steps(r, 1); }
+    r.release();
+    for (let i = 0; i < 120 && !r.m.grounded; i++) steps(r, 1);
+    steps(r, 2);
+    expect(r.drain().some(e => e.type === 'airCombo')).toBe(false);
+    expect(r.stats.potatoes).toBe(TUNE.airCombo.min - 1);
+  });
+
   it('the Emmental pulls potatoes without a magnet', () => {
     const emm = CHEESES.find(c => c.id === 'emmental')!;
     const r = launched(emm); emptySlope(r); steps(r, 30);

@@ -23,8 +23,12 @@ export function starsFor(r: LevelResult): number {
   return starParts(r).filter(Boolean).length;
 }
 
-/** True when level i (from 0) can be played: the first one, or one whose previous level is done. */
-export function isUnlocked(stars: readonly number[], i: number): boolean {
+/**
+ * True when level i (from 0) can be played: the first one, or one whose previous level is done. A
+ * secret level opens only once every level before it has three stars.
+ */
+export function isUnlocked(stars: readonly number[], i: number, secret = false): boolean {
+  if (secret) return i > 0 && Array.from({ length: i }, (_, k) => stars[k] ?? 0).every(s => s >= 3);
   return i === 0 || (stars[i - 1] ?? 0) > 0;
 }
 

@@ -9,6 +9,9 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 /** A soft puff of dust that swells and fades. */
 interface Puff { x: number; y: number; vx: number; vy: number; r: number; life: number; max: number; c: string }
 
+/** A puddle of melted cheese on the ground, left by the wheel under the turbo. */
+interface Drip { x: number; y: number; tilt: number; w: number; life: number }
+
 /** A word that floats up and fades. */
 interface PopText { x: number; y: number; s: string; col: string; life: number; size: number }
 
@@ -19,6 +22,7 @@ export class Fx {
   particles: Particle[] = [];
   texts: PopText[] = [];
   puffs: Puff[] = [];
+  drips: Drip[] = [];
   shake = 0;
 
   /** n particles from (x, y), upward, in the given colours. */
@@ -30,10 +34,31 @@ export class Fx {
   }
 
   /** A puff of dust (and a blade of grass now and then) kicked up behind a rolling wheel at (x, y). */
-  dust(x: number, y: number, speed: number): void {
+  dust(x: number, y: number, speed: number, snow = false): void {
     const k = Math.min(1, speed / 1200);
     this.puffs.push({ x: x + rnd(-4, 4), y: y - rnd(0, 4), vx: rnd(-60, -20) - 40 * k, vy: rnd(-40, -10), r: rnd(3, 6) + 4 * k, life: 0, max: rnd(0.35, 0.6), c: Math.random() < 0.5 ? '#eef3e2' : '#dfe9cc' });
+    if (snow) { if (Math.random() < 0.5) this.particles.push({ x, y: y - 2, vx: rnd(-180, -60), vy: rnd(-240, -100), life: rnd(0.3, 0.6), c: '#ffffff', sz: rnd(2, 4) }); return; }
     if (Math.random() < 0.35) this.particles.push({ x, y: y - 2, vx: rnd(-160, -60), vy: rnd(-260, -120) * (0.6 + k), life: rnd(0.3, 0.6), c: Math.random() < 0.5 ? '#6fb44c' : '#9fd46a', sz: rnd(2, 3.5) });
+  }
+
+  /** A puddle of melted cheese at (x, y) on a ground tilted by `tilt` radians. */
+  drip(x: number, y: number, tilt: number): void {
+    this.drips.push({ x, y, tilt, w: rnd(7, 13), life: 2.4 });
+    if (Math.random() < 0.4) this.particles.push({ x, y: y - 6, vx: rnd(-200, -60), vy: rnd(-220, -80), life: rnd(0.3, 0.6), c: Math.random() < 0.5 ? '#ffc93c' : '#ffe27a', sz: rnd(3, 5) });
+  }
+
+  /** The puddles, drawn on the ground, under everything else. */
+  drawGround(ctx: CanvasRenderingContext2D): void {
+    for (const d of this.drips) {
+      const a = Math.min(1, d.life / 0.8);
+      ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.tilt);
+      ctx.globalAlpha = 0.85 * a;
+      ctx.fillStyle = '#e9a92a'; ctx.beginPath(); ctx.ellipse(0, 0.5, d.w + 1, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd04d'; ctx.beginPath(); ctx.ellipse(0, -0.3, d.w, 2.8, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-d.w * 0.35, -1, d.w * 0.25, 0.9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** A word over (x, y). */
@@ -46,6 +71,8 @@ export class Fx {
     this.particles = this.particles.filter(q => q.life > 0);
     for (const f of this.puffs) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy *= 1 - dt * 3; f.life += dt; }
     this.puffs = this.puffs.filter(f => f.life < f.max);
+    for (const d of this.drips) d.life -= dt;
+    this.drips = this.drips.filter(d => d.life > 0);
     for (const t of this.texts) { t.y -= 50 * dt; t.life -= dt; }
     this.texts = this.texts.filter(t => t.life > 0);
     this.shake = Math.max(0, this.shake - dt);
@@ -75,5 +102,5 @@ export class Fx {
     ctx.globalAlpha = 1;
   }
 
-  clear(): void { this.particles = []; this.texts = []; this.puffs = []; this.shake = 0; }
+  clear(): void { this.particles = []; this.texts = []; this.puffs = []; this.drips = []; this.shake = 0; }
 }

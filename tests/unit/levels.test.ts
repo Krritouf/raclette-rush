@@ -4,7 +4,7 @@ import { isUnlocked, recordStars, starParts, starsFor, totalStars } from '../../
 import { Run } from '../../src/game/run';
 import { solve } from '../../src/game/solver';
 import type { LevelDef } from '../../src/game/types';
-import { FEAST_HALF_WIDTH } from '../../src/render/guests';
+import { FEAST_HALF_WIDTH, feastMood } from '../../src/render/guests';
 import { CHEESES, DT, TUNE, VALAIS, steps } from './fixtures';
 
 const LEVELS: LevelDef[] = levelsData;
@@ -26,6 +26,12 @@ describe('stars', () => {
     expect(starsFor({ won: true, potatoes: 0, total: 20, hits: 3 })).toBe(1);
   });
 
+  it('the friends cheer for three stars, clap for two, and shrug for one', () => {
+    expect(feastMood(3)).toBe('cheer');
+    expect(feastMood(2)).toBe('clap');
+    expect(feastMood(1)).toBe('shrug');
+  });
+
   it('gives no star to a level not finished, however well it went', () => {
     expect(starsFor({ won: false, potatoes: 20, total: 20, hits: 0 })).toBe(0);
   });
@@ -37,6 +43,12 @@ describe('stars', () => {
     expect(isUnlocked([3, 0], 2)).toBe(false);
   });
 
+  it('opens a secret level only once every level before it has three stars', () => {
+    expect(isUnlocked([3, 3, 2], 3, true)).toBe(false);
+    expect(isUnlocked([3, 3], 3, true)).toBe(false);
+    expect(isUnlocked([3, 3, 3], 3, true)).toBe(true);
+  });
+
   it('keeps the best stars of a level: a worse replay takes none away', () => {
     expect(recordStars([2], 0, 1)).toEqual([2]);
     expect(recordStars([2], 0, 3)).toEqual([3]);
@@ -46,6 +58,12 @@ describe('stars', () => {
 });
 
 describe('the levels', () => {
+  it('hide one secret level, the last one, at night', () => {
+    expect(LEVELS.filter(l => l.secret).length).toBe(1);
+    expect(LEVELS[LEVELS.length - 1].secret).toBe(true);
+    expect(LEVELS[LEVELS.length - 1].night).toBe(true);
+  });
+
   it('get longer and harder one after the other', () => {
     for (let i = 1; i < LEVELS.length; i++) {
       expect(LEVELS[i].length).toBeGreaterThan(LEVELS[i - 1].length);
@@ -64,7 +82,10 @@ describe('the levels', () => {
     LEVELS.forEach(lv => {
       const r = new Run(TUNE, VALAIS, 0, false, lv);
       expect(r.potatoTotal).toBeGreaterThan(0);
-      for (const o of r.terrain.obstacles) expect(lv.obstacles).toContain(o.t);
+      // a herd stands in for a cow, a marmot for a rock, in the levels that hold them
+      const allowed = [...lv.obstacles, ...(lv.extras?.includes('herd') && lv.obstacles.includes('cow') ? ['herd'] : []),
+        ...(lv.extras?.includes('marmot') && lv.obstacles.includes('rock') ? ['marmot'] : [])];
+      for (const o of r.terrain.obstacles) expect(allowed).toContain(o.t);
     });
   });
 

@@ -7,17 +7,20 @@ import '@fontsource/fredoka/latin-600.css';
 import '@fontsource/fredoka/latin-700.css';
 import type { Actions, App, Scene, Summary } from './app';
 import { rollSound, setHidden, setMood, setMusic, setSound, sfx, startAudio, updateMusic } from './audio';
-import { CHEESES, LEVELS, MISSIONS, TUNE, cheeseById } from './config';
+import { ACCESSORIES, CHEESES, LEVELS, MISSIONS, TUNE, cheeseById } from './config';
 import { isUnlocked, recordStars, starParts } from './game/levels';
+import { dailySeed, dayOf, recordDaily } from './game/daily';
+import { GhostRecorder, better, loadGhosts, storeGhosts } from './game/ghost';
 import { describe, isDone, missionDef, settle } from './game/missions';
 import { Run, type RunEvent } from './game/run';
-import { buy, choose, load, store as persistSave, type Store } from './game/save';
+import { buy, buyHat, choose, load, store as persistSave, toggleHat, type Store } from './game/save';
 import { clock, install, manual, params } from './hook';
 import { defaultLang, setLang, tr } from './i18n';
 import { NATIVE, exitApp, nativeVibrate, onBack } from './native';
 import { browserEnv, enterFullscreen, exitFullscreen, fullscreenWay, isFullscreen } from './fullscreen';
 import { Fx } from './render/fx';
-import { Camera, drawWorld, worldScale } from './render/world';
+import { Camera, drawWorld, levelStars, worldScale } from './render/world';
+import { feastMood, type FeastMood } from './render/guests';
 import { drawScreen } from './screens';
 import { Ui } from './ui';
 
@@ -36,11 +39,14 @@ const storage: Store = (() => {
 for (const f of [`20px 'Lilita One'`, `600 20px 'Fredoka'`, `700 20px 'Fredoka'`]) void document.fonts.load(f).catch(() => { /* fallback font */ });
 
 const save = load(storage, defaultLang());
+const ghosts = loadGhosts(storage);
+/** Samples the level being played, for its ghost. */
+let recorder = new GhostRecorder();
 const langParam = params.get('lang');
 
-/** A new run: an Adventure level (from 0), or a Quick Game on a random mountain. */
-function newRun(level: number | null = null): Run {
-  const seed = Number(params.get('seed')) || Math.floor(Math.random() * 2 ** 31);
+/** A new run: an Adventure level (from 0), or a Quick Game on a random mountain (or on the day's, for the challenge). */
+function newRun(level: number | null = null, daily = false): Run {
+  const seed = daily ? dailySeed(dayOf(new Date())) : Number(params.get('seed')) || Math.floor(Math.random() * 2 ** 31);
   const tp = params.get('tutorial');
   // the first run ever is the tutorial, in either mode (the first level or a Quick Game)
   const tutorial = (level === null || level === 0) && (tp === '1' || (tp !== '0' && !save.tutorialDone));
@@ -50,7 +56,7 @@ function newRun(level: number | null = null): Run {
 const app: App = {
   scene: 'title', sceneT: 0, t: 0, save, run: newRun(), fx: new Fx(), cam: new Camera(), ui: new Ui(),
   view: { W: 1, H: 1, dpr: 1, S: 1, u: 1, inset: { l: 0, r: 0, t: 0, b: 0 } },
-  shopIdx: 0, summary: null, toasts: [], settingsFrom: 'title', level: null,
+  shopTab: 'cheese', shopIdx: 0, hatIdx: 0, summary: null, toasts: [], settingsFrom: 'title', level: null, daily: false, ghost: null,
   fullscreen: { way: 'none', on: false },
 };
 let cheers = 0;
@@ -108,9 +114,11 @@ function goto(s: Scene): void {
   app.ui.focusId = null;
 }
 
-function freshRun(level: number | null = app.level): void {
-  app.level = level;
-  app.run = newRun(level);
+function freshRun(level: number | null = app.level, daily = false): void {
+  app.level = level; app.daily = daily && level === null;
+  app.run = newRun(level, app.daily);
+  app.ghost = level === null ? null : ghosts[level] ?? null;
+  recorder = new GhostRecorder();
   cheers = 0;
   app.fx.clear();
   app.cam.snap(app.run, app.view);
@@ -126,26 +134,40 @@ const REASONS: Record<string, string> = {
 /** Pays the run: potatoes, missions, and the record (Quick Game) or the stars (Adventure); then saves. */
 function finish(): void {
   const run = app.run, s = run.stats;
+  const secretAt = LEVELS.findIndex(l => l.secret), secretWasOpen = secretAt > 0 && isUnlocked(save.stars, secretAt, true);
   const { state, completed } = settle(MISSIONS, save.missions, s);
   const reward = completed.reduce((n, c) => n + c.def.reward, 0);
   save.missions = state;
   save.bank += s.potatoes + reward;
   save.runs++;
-  let record = false, level: Summary['level'] = null;
+  let record = false, level: Summary['level'] = null, daily: Summary['daily'] = null;
   if (app.level === null) {
     record = s.meters > save.best;
     if (record) save.best = s.meters;
+    if (app.daily) {
+      const r = recordDaily(save.daily, dayOf(new Date()), s.meters);
+      save.daily = r.daily; daily = { best: r.daily.best, record: r.record };
+    }
   } else {
     const i = app.level, won = run.state === 'won';
     const stars = starParts({ won, potatoes: s.potatoes, total: run.potatoTotal, hits: s.hits });
     save.stars = recordStars(save.stars, i, stars.filter(Boolean).length);
+    // the best try becomes the level's ghost
+    const tryNow = recorder.result(won, run.time, run.m.x, run.cheese.id, run.m.r);
+    if (better(tryNow, ghosts[i])) { ghosts[i] = tryNow; storeGhosts(storage, ghosts); }
     level = { index: i, name: LEVELS[i].name, won, stars, best: save.stars[i], progress: run.progress, total: run.potatoTotal,
-      next: i + 1 < LEVELS.length && isUnlocked(save.stars, i + 1) };
+      next: i + 1 < LEVELS.length && isUnlocked(save.stars, i + 1, LEVELS[i + 1].secret) };
+    // the last star that was missing opens the secret level
+    const secret = LEVELS.findIndex(l => l.secret);
+    if (secret > 0 && !secretWasOpen && isUnlocked(save.stars, secret, true)) {
+      toast('Un niveau secret s’est ouvert !', 'La descente aux lanternes vous attend…');
+      sfx('buy');
+    }
   }
   persist();
   const affordable = CHEESES.find(c => !save.owned.includes(c.id) && c.price <= save.bank) ?? null;
   app.summary = { meters: s.meters, record, best: save.best, potatoes: s.potatoes, completed, bank: save.bank,
-    reason: REASONS[run.lastHit ?? 'rock'], affordable, level };
+    reason: REASONS[run.lastHit ?? 'rock'], affordable, level, daily };
 }
 
 /** Starts the run made by freshRun(). */
@@ -153,26 +175,32 @@ function start(): void {
   app.run.launch();
   goto('play');
   if (app.run.tutorial) toast('Ta meule dévale la montagne !', 'Saute par-dessus les obstacles');
+  else if (app.daily) toast('DÉFI DU JOUR', 'La même montagne pour tout le monde aujourd’hui');
   else if (app.level !== null) toast(`NIVEAU ${app.level + 1}`, LEVELS[app.level].name);
 }
 
 const actions: Actions = {
   quick() {
-    if (app.level !== null || app.run.state !== 'ready') freshRun(null);
+    if (app.level !== null || app.daily || app.run.state !== 'ready') freshRun(null);
     start();
   },
+  daily() { freshRun(null, true); start(); },
   playLevel(i) {
-    if (!isUnlocked(save.stars, i)) { sfx('denied'); toast(`Termine le niveau ${i} pour le débloquer`); return; }
+    if (!isUnlocked(save.stars, i, LEVELS[i].secret)) {
+      sfx('denied');
+      if (LEVELS[i].secret) toast('Un niveau secret…', 'Trois étoiles partout pour l’ouvrir'); else toast(`Termine le niveau ${i} pour le débloquer`);
+      return;
+    }
     freshRun(i);
     start();
   },
   nextLevel() {
     const i = (app.level ?? -1) + 1;
-    if (i < LEVELS.length && isUnlocked(save.stars, i)) actions.playLevel(i); else { freshRun(null); goto('levels'); }
+    if (i < LEVELS.length && isUnlocked(save.stars, i, LEVELS[i].secret)) actions.playLevel(i); else { freshRun(null); goto('levels'); }
   },
   pause() { if (app.scene === 'play' && app.run.state === 'play') { app.run.release(); goto('pause'); } },
   resume() { goto('play'); },
-  restart() { if (app.level === null) { freshRun(null); start(); } else actions.playLevel(app.level); },
+  restart() { if (app.daily) actions.daily(); else if (app.level === null) { freshRun(null); start(); } else actions.playLevel(app.level); },
   menu() { freshRun(null); goto('title'); },
   goto(s) { if (s === 'settings') app.settingsFrom = app.scene; goto(s); },
   back() {
@@ -185,8 +213,21 @@ const actions: Actions = {
       default: goto('title');
     }
   },
-  shopMove(d) { app.shopIdx = (app.shopIdx + d + CHEESES.length) % CHEESES.length; sfx('click'); },
+  shopMove(d) {
+    if (app.shopTab === 'hat') app.hatIdx = (app.hatIdx + d + ACCESSORIES.length) % ACCESSORIES.length;
+    else app.shopIdx = (app.shopIdx + d + CHEESES.length) % CHEESES.length;
+    sfx('click');
+  },
+  shopTab(t) { app.shopTab = t; app.ui.focusId = null; },
   shopAction() {
+    if (app.shopTab === 'hat') {
+      const a = ACCESSORIES[app.hatIdx];
+      if (save.hats.includes(a.id)) { toggleHat(save, a.id); persist(); sfx('click'); return; }
+      const r = buyHat(save, a);
+      if (r === 'bought') { persist(); sfx('buy'); toast(`${a.name} : à toi !`); }
+      else if (r === 'poor') { sfx('denied'); toast('Pas assez de pommes de terre', 'Chaque descente en rapporte !'); }
+      return;
+    }
     const c = CHEESES[app.shopIdx];
     if (save.owned.includes(c.id)) { if (choose(save, c.id)) { persist(); freshRun(); sfx('click'); } return; }
     const r = buy(save, c);
@@ -217,7 +258,10 @@ function onEvent(e: RunEvent): void {
       sfx(e.obstacle === 'cow' ? 'moo' : 'hit');
       fx.burst(e.x, e.y, ['#f6d36b', '#ffe9a6', '#c9832c'], 22, 380);
       if (e.obstacle === 'tree' || e.obstacle === 'fence') fx.burst(e.x + 20, e.y, ['#2f6b3a', '#7a5230'], 12, 250);
-      fx.pop(e.x, e.y - 40, e.obstacle === 'cow' ? 'Meuh !' : 'Aïe !');
+      if (e.obstacle === 'cow') cowReacts(e.x, e.y);
+      else if (e.obstacle === 'herd') herdReacts(e.x, e.y);
+      else if (e.obstacle === 'marmot') fx.pop(e.x, e.y - 40, 'Ouille !');
+      else fx.pop(e.x, e.y - 40, 'Aïe !');
       fx.shake = 0.35;
       buzz(e.dead ? 160 : 45);
       if (e.dead) {
@@ -230,8 +274,28 @@ function onEvent(e: RunEvent): void {
     }
     case 'shield': sfx('shield'); fx.burst(e.x, e.y, ['#dfe6ee', '#9aa6b4'], 16, 300); fx.pop(e.x, e.y - 40, 'Paré !', '#e8f1ff'); break;
     case 'smash': sfx('smash'); fx.burst(e.x + 20, e.y, ['#8b8f98', '#2f6b3a', '#7a5230'], 18, 420); fx.pop(e.x, e.y - 40, 'Boum !', '#d5ff9a'); fx.shake = 0.2; break;
-    case 'clear': if (e.obstacle === 'cow') { sfx('clear'); fx.pop(m.x, m.y - 46, 'Hop !', '#fff'); } break;
-    case 'potato': sfx('potato', e.combo); fx.burst(e.x, e.y, ['#d9a85b', '#f0d29a'], 6, 150); break;
+    case 'clear':
+      if (e.obstacle === 'cow') { sfx('clear'); fx.pop(m.x, m.y - 46, 'Hop !', '#fff'); }
+      else if (e.obstacle === 'herd') { sfx('clear'); fx.pop(m.x, m.y - 46, 'Hop hop hop !', '#fff', 22); }
+      break;
+    case 'spring':
+      sfx('spring'); fx.pop(e.x, e.y - 50, 'Boing !', '#ffe68a', 24);
+      fx.burst(e.x, e.y, ['#c98b4a', '#ffffff', '#e9f5ff'], 14, 300);
+      break;
+    case 'bonk': sfx('bonk'); fx.pop(e.x, e.y - 14, 'Bonk !', '#fff', 16); fx.burst(e.x, e.y, ['#d9b27a', '#f2dfb5'], 6, 160); break;
+    case 'potato':
+      sfx('potato', e.combo); fx.burst(e.x, e.y, ['#d9a85b', '#f0d29a'], 6, 150);
+      // a chain in the air: the count pops up, bigger as it grows
+      if (e.air >= 3) fx.pop(e.x, e.y - 26, `×${e.air}`, '#ffe68a', Math.min(34, 14 + e.air * 2.5));
+      break;
+    case 'airCombo': {
+      sfx('mission');
+      const word = e.n >= 10 ? 'Raclette party !' : e.n >= 7 ? 'Glouton !' : 'Gourmand !';
+      fx.pop(e.x, e.y - 70, word, '#ffd257', Math.min(36, 20 + e.n * 1.5));
+      fx.pop(e.x, e.y - 40, `+${e.bonus}`, '#fffbe0', 20);
+      fx.burst(e.x, e.y, ['#ffd257', '#d9a85b', '#ffffff'], 18, 320);
+      break;
+    }
     case 'power': {
       sfx('power');
       const name = { shield: 'Poêlon !', magnet: 'Aimant !', turbo: 'Cornichon turbo !', heal: e.bonus ? `+${e.bonus}` : 'Une portion !' }[e.power];
@@ -254,9 +318,33 @@ function onEvent(e: RunEvent): void {
 }
 
 /** Counts towards the next puff of dust behind the wheel. */
-let dustT = 0;
+let dustT = 0, dripT = 0;
 
-const CHEERS = ['Hourra !', 'Bravo !', 'À table !', 'Youpi !'];
+/** The herd bounces the wheel off its backs: every cow rocks, moos and rings its bell. */
+function herdReacts(x: number, y: number): void {
+  const herd = app.run.terrain.obstacles.find(o => o.t === 'herd' && o.hit && !o.react);
+  if (herd) { herd.react = 'bell'; herd.reactT = app.t; }
+  sfx('bell');
+  ['Meuh !', 'Meuh !', 'MEUH !'].forEach((s, i) => app.fx.pop(x + 40 + i * 55, y - 30 - i * 22, s, '#fff', 16 + i * 4));
+}
+
+/** A cow just hit picks how it takes it: a kick, running off, or its bell swinging. */
+function cowReacts(x: number, y: number): void {
+  const cow = app.run.terrain.obstacles.filter(o => o.t === 'cow' && o.hit && !o.react)
+    .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+  const react = (['kick', 'flee', 'bell'] as const)[Math.floor(Math.random() * 3)];
+  if (cow) { cow.react = react; cow.reactT = app.t; }
+  if (react === 'kick') app.fx.pop(x, y - 40, 'Pas contente !', '#ffb3a6');
+  else if (react === 'flee') app.fx.pop(x, y - 40, 'Meuh ?!');
+  else { sfx('bell'); app.fx.pop(x, y - 40, 'Ding ! Meuh !', '#ffe68a'); }
+}
+
+/** What the friends shout as the wheel arrives, by their mood (the level's stars). */
+const CHEERS: Record<FeastMood, string[]> = {
+  cheer: ['Hourra !', 'Bravo !', 'À table !', 'Youpi !'],
+  clap: ['Pas mal !', 'Bravo !', 'À table !'],
+  shrug: ['Enfin…', 'Bof…', 'On a faim !', 'Ça refroidit !'],
+};
 
 // ---------- the step ----------
 function update(dt: number): void {
@@ -266,7 +354,12 @@ function update(dt: number): void {
     run.update(dt);
     for (const e of run.drain()) onEvent(e);
   }
+  if (app.scene === 'play' && app.level !== null && run.state === 'play') recorder.sample(run.time, run.m.x, run.m.y, run.m.a);
   if (app.scene === 'play') {
+    // a marmot whistles as the wheel comes near: listen before you see it
+    for (const o of run.terrain.obstacles) {
+      if (o.t === 'marmot' && !o.whistled && !o.hit && o.x - run.m.x < 900 && o.x > run.m.x) { o.whistled = true; sfx('whistle'); }
+    }
     if (run.state === 'play') {
       save.missions.slots.forEach((slot, i) => {
         if (announced[i]) return;
@@ -281,7 +374,8 @@ function update(dt: number): void {
       if (beat !== cheers) {
         cheers = beat; sfx('cheer');
         const gx = run.tableX + (Math.random() - 0.5) * 200, gy = run.terrain.groundAt(run.tableX) - 120;
-        app.fx.pop(gx, gy, CHEERS[Math.floor(Math.random() * CHEERS.length)], '#ffffff', 18);
+        const words = CHEERS[feastMood(levelStars(run))];
+        app.fx.pop(gx, gy, words[Math.floor(Math.random() * words.length)], '#ffffff', 18);
       }
       if (run.wonT > TUNE.finish.celebrate) { finish(); goto('over'); }
     }
@@ -291,7 +385,16 @@ function update(dt: number): void {
     const speed = Math.hypot(run.m.vx, run.m.vy);
     if ((run.state === 'play' || run.state === 'won') && run.m.grounded && speed > 250) {
       dustT += dt * Math.min(30, speed / 40);
-      while (dustT >= 1) { dustT -= 1; app.fx.dust(run.m.x - run.m.r * 0.4, run.m.y + run.m.r, speed); }
+      while (dustT >= 1) { dustT -= 1; app.fx.dust(run.m.x - run.m.r * 0.4, run.m.y + run.m.r, speed, run.snow); }
+    }
+    // under the turbo the wheel melts: a trail of cheese on the ground
+    if (run.state === 'play' && run.turbo > 0 && run.m.grounded) {
+      dripT += dt * 45;
+      while (dripT >= 1) {
+        dripT -= 1;
+        const x = run.m.x - run.m.r * 0.3, T = run.terrain;
+        app.fx.drip(x, T.groundAt(x), Math.atan(T.slopeAt(x)));
+      }
     }
     app.fx.update(dt); app.cam.follow(run, app.view, dt);
   }
@@ -303,7 +406,7 @@ function update(dt: number): void {
 
 function render(): void {
   const v = app.view;
-  drawWorld(ctx, v, app.cam, app.run, app.fx, app.t, tr);
+  drawWorld(ctx, v, app.cam, app.run, app.fx, app.t, tr, app.ghost, save.hat);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   app.ui.begin();
   drawScreen(ctx, app, actions);

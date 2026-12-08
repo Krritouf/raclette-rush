@@ -5,7 +5,7 @@
 import { audioContext } from './hook';
 
 /** The sound effects the game plays. */
-export type Sfx = 'jump' | 'land' | 'hit' | 'moo' | 'potato' | 'power' | 'shield' | 'smash' | 'dead'
+export type Sfx = 'bell' | 'whistle' | 'spring' | 'bonk' | 'jump' | 'land' | 'hit' | 'moo' | 'potato' | 'power' | 'shield' | 'smash' | 'dead'
   | 'click' | 'buy' | 'denied' | 'mission' | 'clear' | 'finish' | 'cheer';
 
 /** The music's mood: calm in the menus, livelier in a run, silent for a moment after a fall. */
@@ -127,6 +127,14 @@ export function sfx(name: Sfx, n = 0): void {
     case 'denied': tone(180, 0.18, 'square', 0.15); tone(150, 0.2, 'square', 0.15, 0.1); break;
     case 'mission': [523, 659, 784].forEach((f, i) => tone(f, 0.12, 'square', 0.13, i * 0.09)); tone(1047, 0.4, 'square', 0.13, 0.27); break;
     case 'clear': tone(1320, 0.06, 'sine', 0.08); break;
+    case 'whistle': // a marmot's alarm call: two sharp rising whistles
+      tone(1900, 0.16, 'sine', 0.22, 0, 1.4); tone(1900, 0.2, 'sine', 0.22, 0.22, 1.5); break;
+    case 'spring': // boing
+      tone(180, 0.45, 'sine', 0.4, 0, 3.5); tone(360, 0.3, 'triangle', 0.15, 0.02, 3); burst(0.1, 900, 0.3); break;
+    case 'bonk': tone(140, 0.14, 'square', 0.25, 0, 0.6); burst(0.08, 700, 0.4); break;
+    case 'bell': // a cowbell: two bright tones, ringing out
+      for (let i = 0; i < 3; i++) { tone(1568, 0.5, 'triangle', 0.2, i * 0.18, 0.98); tone(2350, 0.35, 'sine', 0.08, i * 0.18); }
+      break;
     case 'finish': // a fanfare as the wheel crosses the line
       [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i < 5 ? 0.14 : 0.6, 'square', 0.13, i * 0.11));
       tone(262, 0.9, 'triangle', 0.25, 0.55); tone(392, 0.9, 'triangle', 0.18, 0.55);

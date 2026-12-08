@@ -23,9 +23,9 @@ the game and publishes it there (`.github/workflows/pages.yml`).
 ## Layout
 
 ```text
-data/         every gameplay value: config.json, levels.json, cheeses.json, missions.json
+data/         every gameplay value: config.json, levels.json, cheeses.json, accessories.json, missions.json
 design/       game-brief.md, art/ (the art sheets)
-src/game/     the rules, with no drawing: terrain, run, missions, save, rng
+src/game/     the rules, with no drawing: terrain, run, missions, save, daily, ghost, rng
 src/render/   art.ts (every shape, Canvas 2D paths, no image files), world.ts, fx.ts
 src/screens.ts, src/ui.ts   the menus and the HUD
 src/main.ts   the loop, input, sound and save, put together
@@ -37,4 +37,7 @@ tools/        the balance bot, the screenshots, the art sheets
 ## Address options (for tests)
 
 `?manual=1` (only `window.game.step()` moves the game), `?seed=<n>`, `?tutorial=0|1`,
-`?lang=fr|en`, `?scene=shop|missions|settings|levels|play`, `?level=<n>` (straight into Adventure level n, open or not).
+`?lang=fr|en`, `?scene=shop|missions|settings|levels|play`, `?level=<n>` (straight into Adventure level n, open or not, the secret one included).
+
+`npx playwright test --config tools/shots.config.ts -g fun` takes the screenshots of the fun
+additions alone (`qa/evidence/fun-*.png`).

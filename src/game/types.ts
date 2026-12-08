@@ -2,7 +2,14 @@
 // imports types from here and receives the data as arguments, so tests can hand it their own.
 
 /** The four obstacles on the mountain. */
-export type ObstacleType = 'rock' | 'fence' | 'tree' | 'cow';
+export type ObstacleType = 'rock' | 'fence' | 'tree' | 'cow' | 'herd' | 'marmot';
+
+/**
+ * What a mountain can hold besides its obstacles: a herd crossing (in place of a cow), a marmot
+ * (in place of a rock), a springboard (on a kicker) that throws the wheel very high under an arc of
+ * potatoes, a barn to roll through, with potatoes on its shelves and a roof to bump into.
+ */
+export type ExtraType = 'herd' | 'marmot' | 'springboard' | 'barn';
 
 /** The four bonuses: a pan that absorbs a hit, a magnet fork, a pickle turbo, a portion back. */
 export type PowerType = 'shield' | 'magnet' | 'turbo' | 'heal';
@@ -14,6 +21,8 @@ export interface ObstacleDef {
   dmg: number;
   /** Horizontal speed kept after a hit (0..1). */
   slow: number;
+  /** How much higher than usual a hit throws the wheel (the herd's backs bounce it). */
+  bounce?: number;
 }
 
 /** data/config.json: every gameplay value. */
@@ -31,6 +40,17 @@ export interface Tune {
     cliffMin: number; cliffMax: number; cliffMaxHard: number;
   };
   obstacles: Record<ObstacleType, ObstacleDef>;
+  /** In a Quick Game, each extra comes from `from` units on, `chance` of the times it can. */
+  extras: {
+    herd: { chance: number; from: number };
+    marmot: { chance: number; from: number };
+    /** boost: the wheel's speed up; landing: how much longer the calm slope after it. */
+    springboard: { chance: number; from: number; boost: number; landing: number };
+    /** length and height (of the door) in units. */
+    barn: { chance: number; from: number; length: number; height: number };
+  };
+  /** A snowy level: gravity and rolling drag, times these. */
+  snow: { gravity: number; drag: number };
   spawn: {
     firstObstacle: number; gapMin: number; gapMinDrop: number; gapMax: number; gapMaxDrop: number;
     pools: { until: number; types: string[] }[];
@@ -65,6 +85,8 @@ export interface Tune {
   };
   unitsPerMeter: number;
   comboWindow: number;
+  /** Potatoes picked up in one flight: from `min` on, each one more pays a potato more on landing. */
+  airCombo: { min: number };
 }
 
 /** data/levels.json: one Adventure level. The same seed builds the same mountain every time. */
@@ -81,10 +103,21 @@ export interface LevelDef {
   features: { normal: number; kicker: number; cliff: number; flat: number };
   /** The space between two obstacles, in units: least and most. */
   gap: number[];
+  /** The extras this level holds (none when left out). */
+  extras?: string[];
+  /** High up: snow on the ground, a faster, floatier wheel. */
+  snow?: boolean;
+  /** At night, by lantern light. */
+  night?: boolean;
+  /** Hidden: it opens once every level before it has three stars. */
+  secret?: boolean;
 }
 
 /** A level as the terrain needs it: its definition and where its finish line is. */
 export interface LevelTerrain { def: LevelDef; finishX: number }
+
+/** data/accessories.json: something for the wheel to wear, for the look only. */
+export interface Accessory { id: string; name: string; desc: string; price: number }
 
 /** data/cheeses.json: one wheel the player can roll. */
 export interface Cheese {

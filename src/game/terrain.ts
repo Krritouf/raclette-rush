@@ -3,7 +3,7 @@
 // seed always gives the same mountain, however early or late the rest of the game asks for it.
 
 import { makeRng, pick, range, weighted, type Rng } from './rng';
-import type { LevelTerrain, ObstacleType, PowerType, Tune } from './types';
+import type { ExtraType, LevelTerrain, ObstacleType, PowerType, Tune } from './types';
 
 /** An obstacle on the slope; x is its left edge. */
 export interface Obstacle {
@@ -17,13 +17,27 @@ export interface Obstacle {
   rot: number;
   /** Which look: the cows take turns, 0 the black Hérens, 1 the spotted one. */
   variant?: number;
+  /** How a cow takes a hit, and when (in the game's clock): a kick, running off, or a swinging bell (looks only). */
+  react?: CowReaction;
+  reactT?: number;
+  /** A marmot whistled as the wheel came near (sound only). */
+  whistled?: boolean;
 }
+
+/** How a cow takes a hit. */
+export type CowReaction = 'kick' | 'flee' | 'bell';
 
 /** A potato floating dy above the ground; once the magnet pulls it, it moves freely at fx, fy. */
 export interface Potato { x: number; dy: number; got: boolean; fx?: number; fy?: number }
 
 /** A bonus floating dy above the ground. */
 export interface PowerUp { x: number; dy: number; t: PowerType; got: boolean }
+
+/** A springboard at the lip of a kicker (x): it throws the wheel up at `boost`. */
+export interface Spring { x: number; boost: number }
+
+/** A barn from x0 to x1 that the wheel rolls through, its door `h` high above the ground. */
+export interface Barn { x0: number; x1: number; h: number }
 
 /** A background (back) or foreground tree, with no collision. */
 export interface Deco { x: number; s: number; back: boolean }
@@ -40,6 +54,8 @@ export class Terrain {
   deco: Deco[] = [];
   /** Where the ground throws the wheel in the air: the lip of each kicker and the edge of each cliff. */
   launches: number[] = [];
+  springs: Spring[] = [];
+  barns: Barn[] = [];
 
   private genX = 0;
   private slope = 0.3;
@@ -53,6 +69,10 @@ export class Terrain {
   private nextPowX: number;
   private scripted: { x: number; t: ObstacleType }[];
   private readonly decoRng: Rng;
+  /** The extras' own stream: a mountain without extras is the same as before they came. */
+  private readonly extraRng: Rng;
+  /** The kicker being built ends in a springboard. */
+  private spring = false;
 
   /**
    * @param tune the game's values
@@ -71,6 +91,16 @@ export class Terrain {
     this.nextPowX = tutorial ? Math.max(sp.firstPower, tune.tutorial.end + 400) : sp.firstPower;
     // The trees in the background have their own stream: changing the scenery never moves an obstacle.
     this.decoRng = makeRng(Math.floor(rng() * 4294967296));
+    this.extraRng = makeRng((Math.floor(this.decoRng() * 4294967296) ^ 0x9e3779b9) >>> 0);
+  }
+
+  /** True when an extra comes here: the level holds it (or the Quick Game has come far enough), and the draw says so. */
+  private extra(kind: ExtraType, x: number): boolean {
+    const e = this.tune.extras[kind];
+    if (this.tutorial && x < this.tune.tutorial.end + 400) return false;
+    const on = this.level ? !!this.level.def.extras?.includes(kind) : x >= e.from;
+    // a level is short: what it holds comes twice as often as in a Quick Game
+    return on && this.extraRng() < Math.min(1, e.chance * (this.level ? 2 : 1));
   }
 
   /** How far the ground is built. */
@@ -98,9 +128,15 @@ export class Terrain {
         else if (runUp) { this.feat = 'normal'; this.featLeft = 4; }
         else if (landing) { this.feat = 'normal'; this.featLeft = 6; }
         else if (p < f.normal) { this.feat = 'normal'; this.featLeft = Math.floor(range(r, 12, 35)); this.target = range(r, 0.22, 0.5 + 0.25 * diff); }
-        else if (p < f.normal + f.kicker && this.feat !== 'flat') { this.feat = 'kicker'; this.featLeft = Math.floor(range(r, 4, 7)); }
+        else if (p < f.normal + f.kicker && this.feat !== 'flat') {
+          this.feat = 'kicker'; this.featLeft = Math.floor(range(r, 4, 7));
+          this.spring = d < end - 3000 && this.extra('springboard', d);
+        }
         else if (p < f.normal + f.kicker + f.cliff) { this.feat = 'cliff'; this.featLeft = 1; }
-        else { this.feat = 'flat'; this.featLeft = Math.floor(range(r, 8, 18)); this.target = range(r, 0.02, 0.1); }
+        else {
+          this.feat = 'flat'; this.featLeft = Math.floor(range(r, 8, 18)); this.target = range(r, 0.02, 0.1);
+          if (!calm && d < end - 1500 && this.extra('barn', d)) this.buildBarn(d);
+        }
       }
       if (this.feat === 'kicker') this.slope += (-0.45 - this.slope) * 0.5;
       else if (this.feat === 'cliff') { y += range(r, T.terrain.cliffMin, T.terrain.cliffMax + T.terrain.cliffMaxHard * diff); this.slope = this.target; }
@@ -118,6 +154,7 @@ export class Terrain {
       this.genX += step;
       const nx = this.genX;
       if ((this.feat === 'kicker' && this.featLeft === 0) || this.feat === 'cliff') { this.launches.push(nx); this.lastLaunch = nx; }
+      if (this.feat === 'kicker' && this.featLeft === 0 && this.spring) { this.spring = false; this.buildSpring(nx, y); }
 
       // the tutorial's obstacles, placed by hand
       while (this.scripted.length && nx >= this.scripted[0].x) {
@@ -129,11 +166,14 @@ export class Terrain {
       const open = nx < end - T.finish.clearBefore; // nothing to dodge or pick up near the line
       if (open && nx > this.nextObsX && (this.feat === 'normal' || this.feat === 'flat') && this.featLeft > 3 && nx - this.lastLaunch >= sp.landingZone) {
         const types = this.level ? this.level.def.obstacles : (sp.pools.find(p => nx < p.until) ?? sp.pools[sp.pools.length - 1]).types;
-        const t = pick(r, types) as ObstacleType;
-        this.obstacles.push({ x: nx, t, hit: false, passed: false, rot: 0, variant: t === 'cow' ? this.cows++ % 2 : 0 });
+        let t = pick(r, types) as ObstacleType;
+        // a herd takes a cow's place where the slope stays even long enough; a marmot, a rock's
+        if (t === 'cow' && this.featLeft > 12 && this.extra('herd', nx)) t = 'herd';
+        else if (t === 'rock' && this.extra('marmot', nx)) t = 'marmot';
+        this.obstacles.push({ x: nx, t, hit: false, passed: false, rot: 0, variant: t === 'cow' || t === 'herd' ? this.cows++ % 2 : 0 });
         const [g0, g1] = this.level ? this.level.def.gap : [sp.gapMin - sp.gapMinDrop * diff, sp.gapMax - sp.gapMaxDrop * diff];
-        const least = t === 'tree' || t === 'cow' ? sp.minGapAfterTall : sp.minGapAfterShort;
-        this.nextObsX = nx + Math.max(least, range(r, g0, g1));
+        const least = t === 'tree' || t === 'cow' || t === 'herd' ? sp.minGapAfterTall : sp.minGapAfterShort;
+        this.nextObsX = nx + Math.max(least, range(r, g0, g1)) + (t === 'herd' ? T.obstacles.herd.w : 0);
       }
       // potatoes, in an arc, sometimes high up
       if (open && nx > this.nextPotX && this.feat !== 'cliff') {
@@ -153,6 +193,40 @@ export class Terrain {
       const dr = this.decoRng;
       if (dr() < 0.12) this.deco.push({ x: nx + range(dr, -10, 10), s: range(dr, 0.5, 1.1), back: dr() < 0.5 });
     }
+  }
+
+  /** A springboard at the lip x (ground y): a long calm slope after it, and potatoes along the flight. */
+  private buildSpring(x: number, y: number): void {
+    const S = this.tune.extras.springboard, g = this.tune.physics.gravity;
+    this.springs.push({ x, boost: S.boost });
+    this.lastLaunch = x + S.landing;
+    // an arc of potatoes where a wheel at a common speed flies
+    if (x < (this.level ? this.level.finishX : Infinity) - this.tune.finish.clearBefore - 1200) {
+      for (let i = 0; i < 8; i++) {
+        const t = 0.16 + i * 0.12, px = x + 620 * t, py = y - 20 - (S.boost * t - 0.5 * g * t * t);
+        this.potatoes.push({ x: px, dy: 0, got: false, fx: px, fy: py });
+      }
+      this.nextPotX = Math.max(this.nextPotX, x + 1200);
+    }
+  }
+
+  /** A barn on the flat stretch starting at d: no obstacle, potato row or bonus in it, potatoes on its shelves. */
+  private buildBarn(d: number): void {
+    const B = this.tune.extras.barn, step = this.tune.terrain.step;
+    const x0 = d + 60, x1 = x0 + B.length;
+    this.featLeft = Math.max(this.featLeft, Math.ceil((B.length + 140) / step));
+    this.target = 0.03;
+    this.barns.push({ x0, x1, h: B.height });
+    this.nextObsX = Math.max(this.nextObsX, x1 + this.tune.spawn.minGapAfterShort);
+    for (let x = x0 + 50, k = 0; x < x1 - 30; x += 38, k++) this.potatoes.push({ x, dy: k % 2 ? 78 : 30, got: false });
+    this.nextPotX = Math.max(this.nextPotX, x1 + 200);
+    this.nextPowX = Math.max(this.nextPowX, x1 + 300);
+  }
+
+  /** The barn over x, if any. */
+  barnAt(x: number): Barn | null {
+    for (const b of this.barns) if (x >= b.x0 && x <= b.x1) return b;
+    return null;
   }
 
   /** The ground's height under x. */

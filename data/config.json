@@ -38,8 +38,17 @@
     "rock":  { "w": 34, "h": 24, "dmg": 1, "slow": 0.55 },
     "fence": { "w": 56, "h": 34, "dmg": 1, "slow": 0.45 },
     "tree":  { "w": 30, "h": 78, "dmg": 1, "slow": 0.3 },
-    "cow":   { "w": 78, "h": 52, "dmg": 2, "slow": 0.2 }
+    "cow":   { "w": 78, "h": 52, "dmg": 2, "slow": 0.2 },
+    "herd":  { "w": 200, "h": 52, "dmg": 1, "slow": 0.75, "bounce": 2.4 },
+    "marmot": { "w": 30, "h": 26, "dmg": 1, "slow": 0.55 }
   },
+  "extras": {
+    "herd": { "chance": 0.4, "from": 8000 },
+    "marmot": { "chance": 0.35, "from": 1200 },
+    "springboard": { "chance": 0.35, "from": 2000, "boost": 820, "landing": 900 },
+    "barn": { "chance": 0.2, "from": 3000, "length": 340, "height": 118 }
+  },
+  "snow": { "gravity": 0.82, "drag": 0.4 },
   "spawn": {
     "firstObstacle": 900,
     "gapMin": 420,
@@ -88,5 +97,6 @@
     "celebrate": 2.8
   },
   "unitsPerMeter": 10,
-  "comboWindow": 0.6
+  "comboWindow": 0.6,
+  "airCombo": { "min": 4 }
 }

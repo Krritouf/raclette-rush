@@ -2,6 +2,7 @@
 // screens.ts draws from the state and wires its buttons to the actions.
 
 import type { FullscreenWay } from './fullscreen';
+import type { Ghost } from './game/ghost';
 import type { Completed } from './game/missions';
 import type { Run } from './game/run';
 import type { SaveData } from './game/save';
@@ -27,6 +28,8 @@ export interface Summary {
   affordable: Cheese | null;
   /** An Adventure level's result; null after a Quick Game. */
   level: LevelSummary | null;
+  /** The daily challenge's result; null otherwise. */
+  daily: { best: number; record: boolean } | null;
 }
 
 /** How an Adventure level went. */
@@ -69,14 +72,20 @@ export interface App {
   cam: Camera;
   ui: Ui;
   view: Screen;
-  /** The cheese shown in the shop. */
+  /** The shop's tab, and the cheese and the accessory shown in it. */
+  shopTab: 'cheese' | 'hat';
   shopIdx: number;
+  hatIdx: number;
   summary: Summary | null;
   toasts: Toast[];
   /** The scene the settings return to. */
   settingsFrom: Scene;
   /** The Adventure level being played (from 0), or null for a Quick Game. */
   level: number | null;
+  /** The run is the daily challenge (a Quick Game on the day's mountain). */
+  daily: boolean;
+  /** In a level, the player's best try at it, rolling alongside. */
+  ghost: Ghost | null;
   /** How this device goes full screen, and whether it is now. */
   fullscreen: { way: FullscreenWay; on: boolean };
 }
@@ -85,6 +94,8 @@ export interface App {
 export interface Actions {
   /** A Quick Game: the endless mountain. */
   quick(): void;
+  /** The daily challenge: the day's mountain, the same for everyone. */
+  daily(): void;
   /** Plays an Adventure level (from 0), if it is open. */
   playLevel(i: number): void;
   /** The level after the one just played, or the level list. */
@@ -96,6 +107,7 @@ export interface Actions {
   goto(s: Scene): void;
   back(): void;
   shopMove(d: number): void;
+  shopTab(t: 'cheese' | 'hat'): void;
   shopAction(): void;
   toggle(setting: 'sound' | 'music' | 'vibrate' | 'lang'): void;
   replayTutorial(): void;
