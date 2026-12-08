@@ -521,7 +521,8 @@ function settings(ctx: Ctx, app: App, act: Actions): void {
 // ---------- banners ----------
 function toasts(ctx: Ctx, app: App): void {
   const { W, u } = app.view, p = pad(app);
-  let y = p.t + (app.scene === 'play' ? 4 : 66) * u;
+  // in a level, under the progress bar and its flag
+  let y = p.t + (app.scene === 'play' ? (app.run.level ? 44 : 4) : 66) * u;
   for (const t of app.toasts) {
     const a = Math.min(1, t.life * 3, (2.6 - t.life) * 6);
     const w = Math.min(450 * u, W - 2 * (p.l + 130 * u)), h = (t.sub ? 60 : 42) * u;

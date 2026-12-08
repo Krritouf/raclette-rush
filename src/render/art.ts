@@ -464,15 +464,27 @@ export function artRange(ctx: Ctx, w: number, baseY: number, height: number, col
 export function artRangeTile(ctx: Ctx, period: number, baseY: number, height: number, col: string, snow: number, seed: number): void {
   const r = makeRng(seed);
   const n = Math.max(4, Math.round(period / 140)) * 2; // peaks and valleys, an even count
-  const pts: [number, number][] = [];
+  const main: [number, number][] = [];
   for (let i = 0; i < n; i++) {
     const x = (i + (i ? (r() - 0.5) * 0.5 : 0)) * period / n;
-    pts.push([x, baseY - (i % 2 === 0 ? height * (0.55 + r() * 0.45) : height * (0.15 + r() * 0.3))]);
+    // now and then a peak stands out well above the others, and a valley sinks lower
+    const tall = i % 2 === 0 && r() < 0.25 ? 1.12 : 1;
+    main.push([x, baseY - (i % 2 === 0 ? height * (0.5 + r() * 0.42) * tall : height * (0.1 + r() * 0.32))]);
   }
-  pts.push([period, pts[0][1]]);
-  // one more peak each side, so the shading at the edges matches the next copy
-  pts.unshift([pts[n - 1][0] - period, pts[n - 1][1]]);
-  pts.push([pts[2][0] + period, pts[2][1]]);
+  main.push([period, main[0][1]]);
+  // a shoulder on each face, so the ridges are not plain zigzags
+  const pts: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = main[i], [bx, by] = main[i + 1], t = 0.35 + r() * 0.3;
+    pts.push(main[i]);
+    pts.push([ax + (bx - ax) * t, ay + (by - ay) * t + (r() - 0.6) * height * 0.12]);
+  }
+  pts.push([period, main[0][1]]);
+  const m = pts.length - 1; // pts[m] is pts[0] moved one period on
+  // two more points each side, so the shading at the edges matches the next copy
+  pts.unshift([pts[m - 1][0] - period, pts[m - 1][1]]);
+  pts.unshift([pts[m - 1][0] - period, pts[m - 1][1]]);
+  pts.push([pts[3][0] + period, pts[3][1]], [pts[4][0] + period, pts[4][1]]);
   drawRange(ctx, pts, period, baseY, height, col, snow, seed, period);
 }
 
@@ -488,10 +500,18 @@ function drawRange(ctx: Ctx, pts: [number, number][], w: number, baseY: number, 
   const snowY = baseY - height * (1 - snow);
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
-    if (by > ay) { // a face going down to the right: in shade
-      ctx.fillStyle = 'rgba(30,40,70,0.16)';
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx, baseY + 400); ctx.lineTo(ax + (bx - ax) * 0.35, baseY + 400); ctx.closePath(); ctx.fill();
+    if (by > ay) { // a face going down to the right: in shade, fading out toward the foot so no edge runs down
+      const sh = ctx.createLinearGradient(0, ay, 0, Math.max(by + 10, baseY - height * 0.05));
+      sh.addColorStop(0, 'rgba(30,40,70,0.18)'); sh.addColorStop(0.6, 'rgba(30,40,70,0.1)'); sh.addColorStop(1, 'rgba(30,40,70,0)');
+      ctx.fillStyle = sh;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx + (bx - ax) * 0.2, baseY + 40); ctx.lineTo(ax + (bx - ax) * 0.25, baseY + 40); ctx.closePath(); ctx.fill();
     }
+  }
+  // a lit edge along the ridge on the sunny side
+  ctx.strokeStyle = light(col, 0.28); ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+    if (by < ay) { ctx.beginPath(); ctx.moveTo(ax, ay + 1); ctx.lineTo(bx, by + 1); ctx.stroke(); }
   }
   if (snow > 0) {
     // the snow cap, with a ragged edge, lit on the left faces
@@ -510,7 +530,7 @@ function drawRange(ctx: Ctx, pts: [number, number][], w: number, baseY: number, 
       const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
       if (by > ay) {
         ctx.fillStyle = '#c4d6ec';
-        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx, baseY); ctx.lineTo(ax + (bx - ax) * 0.35, baseY); ctx.closePath(); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(bx + (bx - ax) * 0.2, baseY); ctx.lineTo(ax + (bx - ax) * 0.25, baseY); ctx.closePath(); ctx.fill();
       }
     }
     ctx.restore();
@@ -520,7 +540,7 @@ function drawRange(ctx: Ctx, pts: [number, number][], w: number, baseY: number, 
   const hz = ctx.createLinearGradient(0, baseY - height * 0.3, 0, baseY + 40);
   const haze = snow > 0 ? 0.45 : 0.15; // the near hills stay clear
   hz.addColorStop(0, 'rgba(235,242,248,0)'); hz.addColorStop(1, `rgba(235,242,248,${haze})`);
-  ctx.save(); ctx.clip(shape); ctx.fillStyle = hz; ctx.fillRect(-300, baseY - height, w + 600, height + 100); ctx.restore();
+  ctx.save(); ctx.clip(shape); ctx.fillStyle = hz; ctx.fillRect(-300, baseY - height, w + 600, height + 460); ctx.restore();
 }
 
 /** A fir in the distance: a flat silhouette, h high, base at (0, 0). */

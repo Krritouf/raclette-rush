@@ -253,6 +253,9 @@ function onEvent(e: RunEvent): void {
   }
 }
 
+/** Counts towards the next puff of dust behind the wheel. */
+let dustT = 0;
+
 const CHEERS = ['Hourra !', 'Bravo !', 'À table !', 'Youpi !'];
 
 // ---------- the step ----------
@@ -283,7 +286,15 @@ function update(dt: number): void {
       if (run.wonT > TUNE.finish.celebrate) { finish(); goto('over'); }
     }
   }
-  if (app.scene !== 'pause') { app.fx.update(dt); app.cam.follow(run, app.view, dt); }
+  if (app.scene !== 'pause') {
+    // dust behind the wheel while it rolls fast on the ground
+    const speed = Math.hypot(run.m.vx, run.m.vy);
+    if ((run.state === 'play' || run.state === 'won') && run.m.grounded && speed > 250) {
+      dustT += dt * Math.min(30, speed / 40);
+      while (dustT >= 1) { dustT -= 1; app.fx.dust(run.m.x - run.m.r * 0.4, run.m.y + run.m.r, speed); }
+    }
+    app.fx.update(dt); app.cam.follow(run, app.view, dt);
+  }
   for (const t of app.toasts) t.life -= dt;
   app.toasts = app.toasts.filter(t => t.life > 0);
   rollSound(Math.hypot(run.m.vx, run.m.vy), app.scene === 'play' && run.state === 'play' && run.m.grounded);

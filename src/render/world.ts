@@ -77,6 +77,7 @@ const BACK_H = 600, PERIOD = 1800;
 /** Extra height under each strip, so a strip lifted by the camera never shows the sky under it. */
 const BACK_EXTRA = 260;
 const RANGES = [
+  { base: 262, height: 178, col: '#aebfd6', snow: 0.5, seed: 7, parallax: 0.025, firs: false },
   { base: 300, height: 200, col: '#8ea9c8', snow: 0.42, seed: 3, parallax: 0.05, firs: false },
   { base: 372, height: 146, col: '#6f8fb0', snow: 0.3, seed: 11, parallax: 0.12, firs: false },
   { base: 480, height: 92, col: '#5f8f5a', snow: 0, seed: 21, parallax: 0.25, firs: true },
@@ -114,7 +115,7 @@ class Backdrop {
     this.strips.forEach((c, i) => {
       const r = RANGES[i], w = PERIOD * sb, h = (BACK_H + BACK_EXTRA) * sb;
       const off = ((camX * r.parallax) % PERIOD + PERIOD) % PERIOD;
-      for (let x = -off * sb; x < v.W; x += w) ctx.drawImage(c, x, py * (i + 1), w, h);
+      for (let x = -off * sb; x < v.W; x += w) ctx.drawImage(c, Math.floor(x), py * (i + 1), Math.ceil(w) + 1, h); // a pixel of overlap: no seam between copies
     });
   }
 }
@@ -139,6 +140,24 @@ function drawSlope(ctx: Ctx, run: Run, i0: number, i1: number, x0: number, botto
     ctx.beginPath(); ctx.ellipse(i * step + hash(i) * 20, T.gy[i] + 30 + hash(i + 1) * 120, 30 + hash(i + 2) * 30, 8 + hash(i + 3) * 6, -0.3, 0, Math.PI * 2); ctx.fill();
   }
   ctx.lineJoin = 'round';
+  // wide soft bands that follow the slope, like mown meadow, deeper and darker as they go down
+  ctx.save(); ctx.translate(0, 70); ctx.strokeStyle = 'rgba(150,215,100,0.1)'; ctx.lineWidth = 34; ctx.stroke(line); ctx.restore();
+  ctx.save(); ctx.translate(0, 150); ctx.strokeStyle = 'rgba(20,60,25,0.1)'; ctx.lineWidth = 50; ctx.stroke(line); ctx.restore();
+  ctx.save(); ctx.translate(0, 250); ctx.strokeStyle = 'rgba(150,215,100,0.07)'; ctx.lineWidth = 40; ctx.stroke(line); ctx.restore();
+  // stones half sunk in the grass, and little clumps of darker grass
+  for (let i = Math.max(0, i0); i <= i1; i++) {
+    const h = hash(i + 0.37);
+    if (h < 0.09) {
+      const x = i * step + hash(i + 4.1) * step, y = T.gy[i] + 34 + hash(i + 5.3) * 170, w = 5 + hash(i + 6.7) * 9;
+      ctx.fillStyle = 'rgba(25,60,25,0.25)'; ctx.beginPath(); ctx.ellipse(x + 1, y + w * 0.35, w * 1.1, w * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#a3a89a'; ctx.beginPath(); ctx.ellipse(x, y, w, w * 0.6, 0, Math.PI, Math.PI * 2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#c9cdbf'; ctx.beginPath(); ctx.ellipse(x - w * 0.25, y - w * 0.25, w * 0.45, w * 0.2, -0.2, 0, Math.PI * 2); ctx.fill();
+    } else if (h < 0.3) {
+      const x = i * step + hash(i + 8.9) * step, y = T.gy[i] + 26 + hash(i + 9.4) * 200;
+      ctx.strokeStyle = h < 0.2 ? 'rgba(40,95,40,0.45)' : 'rgba(170,225,120,0.35)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x - 5, y - 5); ctx.moveTo(x, y); ctx.lineTo(x, y - 6); ctx.moveTo(x + 3, y); ctx.lineTo(x + 5, y - 5); ctx.stroke();
+    }
+  }
   ctx.translate(0, 10); ctx.strokeStyle = 'rgba(30,80,30,0.35)'; ctx.lineWidth = 16; ctx.stroke(line);
   ctx.restore();
   ctx.lineJoin = 'round';
@@ -148,14 +167,36 @@ function drawSlope(ctx: Ctx, run: Run, i0: number, i1: number, x0: number, botto
   ctx.lineCap = 'round';
   for (let i = Math.max(0, i0); i < i1; i++) {
     const xa = i * step, ya = T.gy[i], xb = xa + step, yb = T.gy[i + 1];
-    for (let k = 0; k < 2; k++) {
-      const h = hash(i * 2 + k), t = hash(i * 2 + k + 0.5), x = xa + (xb - xa) * t, y = ya + (yb - ya) * t;
+    for (let k = 0; k < 3; k++) {
+      const h = hash(i * 3 + k), t = hash(i * 3 + k + 0.5), x = xa + (xb - xa) * t, y = ya + (yb - ya) * t;
       if (h < 0.5) {
+        // tufts of three to five blades, of different heights, swaying a little
+        const tall = 0.7 + hash(i * 3 + k + 0.2) * 0.8, n = h < 0.15 ? 5 : 3;
         ctx.strokeStyle = h < 0.25 ? '#3f8a35' : '#8fd062'; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(x - 3, y + 1); ctx.lineTo(x - 5, y - 5); ctx.moveTo(x, y + 1); ctx.lineTo(x, y - 7); ctx.moveTo(x + 3, y + 1); ctx.lineTo(x + 5, y - 5); ctx.stroke();
+        ctx.beginPath();
+        for (let b = 0; b < n; b++) {
+          const off = (b - (n - 1) / 2) * 2.6, lean = off * 0.7;
+          ctx.moveTo(x + off, y + 1); ctx.lineTo(x + off + lean, y - (b === (n - 1) / 2 ? 8 : 5.5) * tall);
+        }
+        ctx.stroke();
       } else if (h < 0.58) artFlower(ctx, x, y, 'edelweiss');
       else if (h < 0.65) artFlower(ctx, x, y, 'gentian');
       else if (h < 0.7) artFlower(ctx, x, y, 'buttercup');
+    }
+  }
+}
+
+/** A few birds gliding far off, flapping now and then: three small flocks that drift past. */
+function drawBirds(ctx: Ctx, camX: number, sb: number, W: number, time: number): void {
+  ctx.strokeStyle = 'rgba(55,70,95,0.55)'; ctx.lineWidth = Math.max(1.2, 1.6 * sb); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let f = 0; f < 3; f++) {
+    const period = 3200, fx = (((f * 1100 + time * 18 - camX * 0.04) % period) + period) % period - 300;
+    const fy = 70 + hash(f + 20) * 110;
+    for (let b = 0; b < 3 + f % 2; b++) {
+      const x = (fx + b * 26 + hash(f * 9 + b) * 14) * sb, y = (fy + (b % 2) * 12 + Math.sin(time * 0.8 + b) * 4) * sb;
+      if (x < -20 || x > W + 20) continue;
+      const flap = Math.sin(time * 7 + f * 2 + b * 1.3), w = 6 * sb, d = (flap > 0.3 ? -3 : 2.2) * sb;
+      ctx.beginPath(); ctx.moveTo(x - w, y + d); ctx.quadraticCurveTo(x - w * 0.4, y - 1.5 * sb, x, y + 1 * sb); ctx.quadraticCurveTo(x + w * 0.4, y - 1.5 * sb, x + w, y + d); ctx.stroke();
     }
   }
 }
@@ -174,6 +215,7 @@ export function drawWorld(ctx: Ctx, v: View, cam: Camera, run: Run, fx: Fx, time
     const period = 2600, x = (((i * 560 + hash(i) * 200 - cam.x * 0.02) % period) + period) % period - 200;
     ctx.save(); ctx.translate(x * sb, (60 + hash(i + 7) * 90) * sb); ctx.scale(sb * (0.7 + hash(i + 3) * 0.6), sb * (0.7 + hash(i + 3) * 0.6)); artCloud(ctx); ctx.restore();
   }
+  drawBirds(ctx, cam.x, sb, W, time);
   backdrop.ensure(H, dpr);
   backdrop.draw(ctx, v, cam.x, cam.y);
 
@@ -229,14 +271,14 @@ export function drawWorld(ctx: Ctx, v: View, cam: Camera, run: Run, fx: Fx, time
     ctx.restore();
   }
 
-  if (run.state !== 'dead') drawPlayer(ctx, run, time);
+  if (run.state !== 'dead') { wheelShadow(ctx, run); drawPlayer(ctx, run, time); }
 
   for (const d of T.deco) {
     if (d.back || !inView(d.x, 50)) continue;
     ctx.save(); ctx.translate(d.x, T.groundAt(d.x) + 40); artFarFir(ctx, 56 * d.s, '#1f4a2a'); ctx.restore();
   }
 
-  fx.draw(ctx, tr);
+  fx.draw(ctx, tr, cam.x + 150 / S, cam.x + viewW);
 
   // speed lines
   const sp = Math.hypot(m.vx, m.vy);
@@ -247,6 +289,18 @@ export function drawWorld(ctx: Ctx, v: View, cam: Camera, run: Run, fx: Fx, time
       ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx - 30 - Math.random() * 40, ly - 8); ctx.stroke();
     }
   }
+}
+
+/** The wheel's shadow on the ground under it: smaller and fainter the higher it flies. */
+function wheelShadow(ctx: Ctx, run: Run): void {
+  const m = run.m, T = run.terrain, gy = T.groundAt(m.x), above = gy - (m.y + m.r);
+  const k = Math.max(0, 1 - Math.max(0, above) / 260);
+  if (k <= 0) return;
+  const tilt = Math.atan2(T.groundAt(m.x + 10) - T.groundAt(m.x - 10), 20);
+  ctx.save(); ctx.translate(m.x, gy + 1); ctx.rotate(tilt);
+  ctx.fillStyle = `rgba(25,50,20,${0.28 * k})`;
+  ctx.beginPath(); ctx.ellipse(0, 0, m.r * (0.5 + 0.45 * k), m.r * 0.2 * (0.6 + 0.4 * k), 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 
 /** The wheel, with what its bonuses add: the pan's ring, the magnet's waves, the turbo's flames. */
@@ -266,8 +320,6 @@ function drawPlayer(ctx: Ctx, run: Run, time: number): void {
     ctx.strokeStyle = `rgba(255,106,90,${0.6 * (1 - k) * Math.min(1, run.magnet)})`; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(0, 0, m.r + 8 + k * 50, 0, Math.PI * 2); ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(30,50,20,0.2)';
-  if (m.grounded) { ctx.beginPath(); ctx.ellipse(0, m.r - 1, m.r * 0.9, m.r * 0.18, 0, 0, Math.PI * 2); ctx.fill(); }
   if (m.inv > 0 && Math.floor(m.inv * 20) % 2) ctx.globalAlpha = 0.5;
   artWheel(ctx, run.cheese.id, m.r, m.portions, m.maxPortions, m.a);
   ctx.globalAlpha = 1;
