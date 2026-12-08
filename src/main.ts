@@ -26,7 +26,7 @@ import { Ui } from './ui';
 
 const DT = 1 / 60;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
+const ctx = canvas.getContext('2d', { alpha: false })!;
 
 /** localStorage, or a memory store when the browser blocks it. */
 const storage: Store = (() => {
@@ -404,12 +404,31 @@ function update(dt: number): void {
   updateMusic();
 }
 
-function render(): void {
-  const v = app.view;
-  drawWorld(ctx, v, app.cam, app.run, app.fx, app.t, tr, app.ghost, save.hat);
+// The game moves in fixed steps of DT, but the screen shows frames at its own rate (60, 90, 120,
+// 144 Hz) with some jitter: a frame may come with no step or two. So the frame draws the wheel and
+// the camera between the last two steps, by how far time has gone into the next one: the motion is
+// smooth whatever the screen. `prev` keeps where they were before the last step.
+const prev = { run: null as Run | null, x: 0, y: 0, a: 0, cx: 0, cy: 0, cz: 1 };
+function keepPrev(): void {
+  const m = app.run.m, c = app.cam;
+  prev.run = app.run; prev.x = m.x; prev.y = m.y; prev.a = m.a; prev.cx = c.x; prev.cy = c.y; prev.cz = c.zoom;
+}
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+function render(alpha = 1): void {
+  const v = app.view, m = app.run.m, c = app.cam;
+  // between two steps, unless the run was just made or the wheel was put somewhere else
+  const blend = alpha < 1 && prev.run === app.run && Math.abs(m.x - prev.x) < 200 && Math.abs(c.x - prev.cx) < 200;
+  const now = { x: m.x, y: m.y, a: m.a, cx: c.x, cy: c.y, cz: c.zoom };
+  if (blend) {
+    m.x = lerp(prev.x, now.x, alpha); m.y = lerp(prev.y, now.y, alpha); m.a = lerp(prev.a, now.a, alpha);
+    c.x = lerp(prev.cx, now.cx, alpha); c.y = lerp(prev.cy, now.cy, alpha); c.zoom = lerp(prev.cz, now.cz, alpha);
+  }
+  drawWorld(ctx, v, c, app.run, app.fx, app.t, tr, app.ghost, save.hat);
   ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   app.ui.begin();
   drawScreen(ctx, app, actions);
+  if (blend) { m.x = now.x; m.y = now.y; m.a = now.a; c.x = now.cx; c.y = now.cy; c.zoom = now.cz; }
 }
 
 // ---------- input ----------
@@ -488,13 +507,15 @@ install({
 });
 
 let acc = 0, last = clock.now();
-function frame(): void {
-  const now = clock.now();
-  acc += Math.min(0.25, now - last); last = now;
+// the frame's own time (when the screen shows it, steady from frame to frame) rather than the time
+// the code happens to run, unless a check brought its own clock
+function frame(ts: number): void {
+  const now = window.GAME_CLOCK ? clock.now() : ts / 1000;
+  acc += Math.max(0, Math.min(0.25, now - last)); last = now;
   let n = 0;
-  while (acc >= DT && n < 5) { update(DT); acc -= DT; n++; }
+  while (acc >= DT && n < 5) { keepPrev(); update(DT); acc -= DT; n++; }
   if (n === 5) acc = 0;
-  render();
+  render(acc / DT);
   requestAnimationFrame(frame);
 }
 if (manual) render(); else requestAnimationFrame(frame);
