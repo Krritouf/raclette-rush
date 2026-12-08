@@ -84,7 +84,13 @@ const RANGES = [
   { base: 300, height: 200, col: '#8ea9c8', snow: 0.42, seed: 3, parallax: 0.05, firs: false },
   { base: 372, height: 146, col: '#6f8fb0', snow: 0.3, seed: 11, parallax: 0.12, firs: false },
   { base: 480, height: 92, col: '#5f8f5a', snow: 0, seed: 21, parallax: 0.25, firs: true },
+  // the low hills nearest the slope: they fill what a high jump shows below the green hills
+  { base: 590, height: 110, col: '#4a8242', snow: 0, seed: 31, parallax: 0.4, firs: true },
 ];
+/** How far up or down each range shifts with the camera's height: the low hills go with the green ones. */
+const LIFT = [1, 2, 3, 4, 4];
+/** How tall the firs of a range are, and their two greens. */
+const FIRS = [{ s: 1, a: '#3f7048', b: '#356541' }, { s: 1.45, a: '#2f6238', b: '#285a32' }];
 
 /** The look of a mountain: a summer day, deep snow, or a night by lantern light. */
 export type Theme = 'day' | 'snow' | 'night';
@@ -92,7 +98,7 @@ export type Theme = 'day' | 'snow' | 'night';
 /** The ranges for a theme: under snow the near hills are white. */
 function rangesFor(theme: Theme): typeof RANGES {
   if (theme !== 'snow') return RANGES;
-  return RANGES.map((r, i) => i === RANGES.length - 1 ? { ...r, col: '#bccbdc' } : { ...r, snow: Math.min(0.75, r.snow + 0.2) });
+  return RANGES.map(r => r.firs ? { ...r, col: r.base > 500 ? '#c7d4e2' : '#bccbdc' } : { ...r, snow: Math.min(0.75, r.snow + 0.2) });
 }
 
 class Backdrop {
@@ -112,11 +118,12 @@ class Backdrop {
       g.scale(this.scale, this.scale);
       artRangeTile(g, PERIOD, r.base, r.height, r.col, r.snow, r.seed);
       if (r.firs) {
-        for (let i = 0; i < 30; i++) {
-          const x = (i + hash(i) * 0.6) * PERIOD / 30, h = 34 + hash(i + 50) * 22;
+        const near = r.base > 500 ? 1 : 0, F = FIRS[near], k = 30 - near * 8;
+        for (let i = 0; i < k; i++) {
+          const j = i + near * 100, x = (i + hash(j) * 0.6) * PERIOD / k, h = (34 + hash(j + 50) * 22) * F.s;
           for (const dx of [0, PERIOD, -PERIOD]) {
-            g.save(); g.translate(x + dx, r.base + 6 - hash(i + 9) * 14);
-            artFarFir(g, h, theme === 'snow' ? (i % 2 ? '#3d6152' : '#2f5245') : i % 2 ? '#3f7048' : '#356541');
+            g.save(); g.translate(x + dx, r.base + 6 - hash(j + 9) * 14 * F.s - near * hash(j + 21) * 40);
+            artFarFir(g, h, theme === 'snow' ? (i % 2 ? '#3d6152' : '#2f5245') : i % 2 ? F.a : F.b);
             if (theme === 'snow') { g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.moveTo(0, -h); g.lineTo(h * 0.12, -h * 0.7); g.lineTo(-h * 0.12, -h * 0.7); g.closePath(); g.fill(); }
             g.restore();
           }
@@ -138,7 +145,7 @@ class Backdrop {
     this.strips.forEach((c, i) => {
       const r = RANGES[i], w = PERIOD * sb, h = (BACK_H + BACK_EXTRA) * sb;
       const off = ((camX * r.parallax) % PERIOD + PERIOD) % PERIOD;
-      for (let x = -off * sb; x < v.W; x += w) ctx.drawImage(c, Math.floor(x), py * (i + 1), Math.ceil(w) + 1, h); // a pixel of overlap: no seam between copies
+      for (let x = -off * sb; x < v.W; x += w) ctx.drawImage(c, Math.floor(x), py * LIFT[i], Math.ceil(w) + 1, h); // a pixel of overlap: no seam between copies
     });
   }
 }
